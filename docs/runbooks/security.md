@@ -258,3 +258,5 @@ Added in `next.config.ts`'s `headers()` (applies to every route, including
   browser (Tiptap's toolbar, framer-motion animations, Cloudinary images) —
   do this after deploying, watching the browser console for CSP violation
   warnings before assuming it's clean.
+
+- Full security review: `docs/security-review-2026-11.md`. Rollout steps: `docs/runbooks/security-rollout-2026-11.md`.
