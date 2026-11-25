@@ -3,6 +3,7 @@ import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
 import { logAudit } from "@/lib/audit-log";
 import { revalidatePath } from "next/cache";
 import { decryptJson, encryptJson } from "./crypto";
+import { OUTBOUND_URL_FIELDS, outboundUrlError } from "@/lib/outbound-url";
 import { getAiProviderMirrorStatus, getEmailMirrorStatus, getGoogleMirrorStatuses } from "./mirror";
 import { PROVIDER_REGISTRY } from "./registry";
 import type { IntegrationProvider, IntegrationStatusView } from "./types";
@@ -99,6 +100,14 @@ export async function saveIntegrationCredentials(provider: IntegrationProvider, 
 
     const missing = def.fields.filter((f) => f.required && !credentials[f.name]?.trim());
     if (missing.length > 0) return fail(`Missing required field(s): ${missing.map((f) => f.label).join(", ")}`);
+
+    // URLs the server will call: https, public host (lib/outbound-url.ts).
+    for (const name of OUTBOUND_URL_FIELDS[provider] ?? []) {
+      const value = credentials[name]?.trim();
+      if (!value) continue;
+      const error = outboundUrlError(value);
+      if (error) return fail(`${def.fields.find((f) => f.name === name)?.label ?? name}: ${error}`);
+    }
 
     const testResult = def.testConnection ? await def.testConnection(credentials) : { ok: true };
     const encryptedCredentials = encryptJson(credentials);
