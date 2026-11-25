@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Folders the FileProvider may hand out content:// URIs for. Only what
+     Capacitor uses: camera capture from an <input type="file"> writes to the
+     app's own external Pictures folder (BridgeWebChromeClient), and asset
+     attachments use the cache. It used to be external-path ".", which covered
+     the whole shared storage. Downloads don't go through the FileProvider
+     (MainActivity uses DownloadManager). -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
+    <external-files-path name="camera_images" path="Pictures/" />
     <cache-path name="my_cache_images" path="." />
 </paths>
