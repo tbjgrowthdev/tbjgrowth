@@ -11,6 +11,13 @@ import prisma from "@/lib/prisma";
 
 const TOUCH_THROTTLE_MS = 5 * 60 * 1000;
 
+// A session ends after this long with no request (lastSeenAt is refreshed at
+// most every TOUCH_THROTTLE_MS, so the real cut-off is within 5 minutes of it).
+export const ADMIN_IDLE_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+// ...and this long after sign-in no matter how active it is. NextAuth renews
+// the JWT cookie on use, so without this cap a busy session never expired.
+export const ADMIN_MAX_SESSION_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
 export async function createAdminSession(userId: string, ip: string | null, userAgent: string | null): Promise<string> {
   const session = await prisma.adminSession.create({
     data: { userId, ip, userAgent },
@@ -18,7 +25,7 @@ export async function createAdminSession(userId: string, ip: string | null, user
   return session.id;
 }
 
-export type AdminSessionStatus = "active" | "revoked" | "missing";
+export type AdminSessionStatus = "active" | "revoked" | "missing" | "expired";
 
 // Single-read replacement for isSessionRevoked + touchAdminSession: one
 // AdminSession lookup answers "is this session still valid?" and, only when
@@ -31,7 +38,10 @@ export async function checkAndTouchAdminSession(sessionId: string | undefined | 
   const session = await prisma.adminSession.findUnique({ where: { id: sessionId } });
   if (!session) return "missing";
   if (session.revokedAt !== null) return "revoked";
-  if (Date.now() - session.lastSeenAt.getTime() >= TOUCH_THROTTLE_MS) {
+  const now = Date.now();
+  if (now - session.lastSeenAt.getTime() >= ADMIN_IDLE_TIMEOUT_MS) return "expired";
+  if (session.createdAt && now - session.createdAt.getTime() >= ADMIN_MAX_SESSION_AGE_MS) return "expired";
+  if (now - session.lastSeenAt.getTime() >= TOUCH_THROTTLE_MS) {
     try {
       await prisma.adminSession.update({ where: { id: sessionId }, data: { lastSeenAt: new Date() } });
     } catch (error) {

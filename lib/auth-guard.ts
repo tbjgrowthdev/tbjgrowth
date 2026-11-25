@@ -37,8 +37,10 @@ const verifySession = cache(async () => {
   if (!session?.user?.id || !session.user.role) {
     return { session: null, error: "Not authenticated" } as const;
   }
-  if ((await checkAndTouchAdminSession(session.user.sessionId)) !== "active") {
-    return { session: null, error: "This session has been revoked. Please sign in again." } as const;
+  const status = await checkAndTouchAdminSession(session.user.sessionId);
+  if (status !== "active") {
+    const error = status === "expired" ? "This session has expired. Please sign in again." : "This session has been revoked. Please sign in again.";
+    return { session: null, error } as const;
   }
   return { session, error: null } as const;
 });

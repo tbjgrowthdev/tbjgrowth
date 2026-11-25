@@ -68,6 +68,9 @@
     // A person signs up once; 5 a minute per IP leaves room for typos and a
     // shared office IP. The overall cap bounds a flood from many IPs.
     { "name": "NEWSLETTER_IP_LIMITER", "namespace_id": "1005", "simple": { "limit": 5, "period": 60 } },
-    { "name": "NEWSLETTER_GLOBAL_LIMITER", "namespace_id": "1006", "simple": { "limit": 60, "period": 60 } }
+    { "name": "NEWSLETTER_GLOBAL_LIMITER", "namespace_id": "1006", "simple": { "limit": 60, "period": 60 } },
+    { "name": "LOGIN_IP_LIMITER", "namespace_id": "1007", "simple": { "limit": 10, "period": 60 } },
+    { "name": "NOT_FOUND_IP_LIMITER", "namespace_id": "1008", "simple": { "limit": 10, "period": 60 } },
+    { "name": "NOT_FOUND_GLOBAL_LIMITER", "namespace_id": "1009", "simple": { "limit": 120, "period": 60 } }
   ]
 }

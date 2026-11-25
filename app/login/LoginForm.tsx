@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import TurnstileWidget from "./TurnstileWidget";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
@@ -8,7 +9,10 @@ import { motion } from "framer-motion";
 import PageTitle from "@/components/Admin/PageTitle";
 import { Lock, Mail, ArrowRight, AlertCircle, Loader2, Eye, EyeOff, ShieldCheck } from "lucide-react";
 
-export default function LoginPage() {
+// Matched exactly against lib/login-protection.ts's CAPTCHA_REQUIRED.
+const CAPTCHA_REQUIRED = "CAPTCHA_REQUIRED";
+
+export default function LoginForm({ turnstileSiteKey }: { turnstileSiteKey: string | null }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,8 +27,19 @@ export default function LoginPage() {
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [code, setCode] = useState("");
 
+  // Shown once the server answers CAPTCHA_REQUIRED (several failed attempts
+  // for this account or from this network). Each token works once, so the
+  // widget is reset after every submit.
+  const [needsCaptcha, setNeedsCaptcha] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (needsCaptcha && !turnstileToken) {
+      setError("Please complete the verification check below.");
+      return;
+    }
     setIsLoading(true);
     setError("");
 
@@ -34,7 +49,23 @@ export default function LoginPage() {
         email,
         password,
         ...(needsTwoFactor ? (useBackupCode ? { backupCode: code } : { totpCode: code }) : {}),
+        ...(turnstileToken ? { turnstileToken } : {}),
       });
+
+      if (needsCaptcha || result?.error === CAPTCHA_REQUIRED) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((k) => k + 1);
+      }
+
+      if (result?.error === CAPTCHA_REQUIRED) {
+        setNeedsCaptcha(true);
+        setError(
+          turnstileSiteKey
+            ? "Too many failed attempts. Please complete the verification check and sign in again."
+            : "Too many failed attempts. Please try again in 15 minutes.",
+        );
+        return;
+      }
 
       if (result?.error === "2FA_REQUIRED") {
         setNeedsTwoFactor(true);
@@ -178,6 +209,14 @@ export default function LoginPage() {
                     {useBackupCode ? "Use authenticator app instead" : "Use a backup code instead"}
                   </button>
                 </div>
+              )}
+
+              {needsCaptcha && turnstileSiteKey && (
+                <TurnstileWidget
+                  key={turnstileResetKey}
+                  siteKey={turnstileSiteKey}
+                  onToken={setTurnstileToken}
+                />
               )}
 
               <button

@@ -13,7 +13,10 @@ export type RateLimiterName =
   | "CLIENT_ERROR_IP_LIMITER"
   | "CLIENT_ERROR_GLOBAL_LIMITER"
   | "NEWSLETTER_IP_LIMITER"
-  | "NEWSLETTER_GLOBAL_LIMITER";
+  | "NEWSLETTER_GLOBAL_LIMITER"
+  | "LOGIN_IP_LIMITER"
+  | "NOT_FOUND_IP_LIMITER"
+  | "NOT_FOUND_GLOBAL_LIMITER";
 
 function getLimiter(name: RateLimiterName): RateLimiter | undefined {
   try {

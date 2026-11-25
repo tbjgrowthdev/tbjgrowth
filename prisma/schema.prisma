@@ -1061,6 +1061,8 @@ model NotFoundLog {
   count     Int      @default(1)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([path])
 }
 
 // ------------------------------------------------------
@@ -2027,6 +2029,7 @@ model LoginAttempt {
   createdAt DateTime @default(now())
 
   @@index([email, createdAt])
+  @@index([ip, createdAt])
 }
 
 // ------------------------------------------------------

@@ -3,7 +3,7 @@
 import { test, mock, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
-type Row = { id: string; revokedAt: Date | null; lastSeenAt: Date };
+type Row = { id: string; revokedAt: Date | null; lastSeenAt: Date; createdAt?: Date };
 let row: Row | null = null;
 let finds = 0;
 let updates: Date[] = [];
@@ -77,4 +77,17 @@ test("a failed touch write does not fail the session", async () => {
   } finally {
     console.error = original;
   }
+});
+
+test("a session idle past the timeout is expired", async () => {
+  const { ADMIN_IDLE_TIMEOUT_MS } = await import("@/lib/session-tracking");
+  row = { id: "s1", revokedAt: null, lastSeenAt: ago(ADMIN_IDLE_TIMEOUT_MS + 1000) };
+  assert.equal(await checkAndTouchAdminSession("s1"), "expired");
+  assert.equal(updates.length, 0);
+});
+
+test("a session older than the absolute limit is expired even if active", async () => {
+  const { ADMIN_MAX_SESSION_AGE_MS } = await import("@/lib/session-tracking");
+  row = { id: "s1", revokedAt: null, lastSeenAt: ago(1000), createdAt: ago(ADMIN_MAX_SESSION_AGE_MS + 1000) };
+  assert.equal(await checkAndTouchAdminSession("s1"), "expired");
 });

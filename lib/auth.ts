@@ -7,17 +7,32 @@ import { ALL_ROLES } from "@/lib/permissions";
 import { verifyTotpCode, verifyAndConsumeBackupCode } from "@/lib/totp";
 import { createAdminSession, deletePushDevicesForSession } from "@/lib/session-tracking";
 import { sendAccountLockedNotification } from "@/lib/email";
+import {
+  BLOCKED_MESSAGE,
+  CAPTCHA_AFTER_FAILURES,
+  CAPTCHA_REQUIRED,
+  LOGIN_WINDOW_MS,
+  UNAVAILABLE_MESSAGE,
+  UNKNOWN_IP,
+  countRecentFailures,
+  decideLoginGate,
+  isTurnstileConfigured,
+  normalizeLoginEmail,
+  verifyTurnstileToken,
+} from "@/lib/login-protection";
+import { withinRateLimit } from "@/lib/rate-limit";
 
 async function logAttempt(email: string, success: boolean, ip: string | null) {
   try {
-    await prisma.loginAttempt.create({ data: { email, success, ip } });
+    await prisma.loginAttempt.create({ data: { email, success, ip: ip ?? UNKNOWN_IP } });
   } catch (error) {
     console.error("Failed to log login attempt:", error);
   }
 }
 
-// Cloudflare sets cf-connecting-ip on every request it proxies; x-forwarded-for
-// is the fallback for local dev (plain `next dev`, no Cloudflare in front).
+// Cloudflare sets cf-connecting-ip on every request it proxies, and a client
+// can't override it there. x-forwarded-for is only the fallback for local dev
+// (plain `next dev`, no Cloudflare in front).
 function extractIp(headers: Record<string, string> | undefined | null): string | null {
   if (!headers) return null;
   return headers["cf-connecting-ip"] || headers["x-forwarded-for"]?.split(",")[0]?.trim() || null;
@@ -28,45 +43,25 @@ function extractUserAgent(headers: Record<string, string> | undefined | null): s
   return headers["user-agent"] || null;
 }
 
-// Brute-force lockout, built on the LoginAttempt log that already existed
-// (it was being written on every attempt but nothing ever read it back).
-// Keyed by email rather than IP: Cloudflare puts every request through its
-// edge network, so the "IP" this app would see is frequently shared/
-// rotating, while the attacked account is the one fixed, meaningful key.
-const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
-const LOCKOUT_MAX_ATTEMPTS = 5;
-
-async function isLockedOut(email: string): Promise<boolean> {
+// Emails the account owner once, when failures for it first reach the point
+// where the Turnstile check (or, without Turnstile, the lockout) kicks in.
+// Only called for accounts that exist, so typing a stranger's address on the
+// login page never sends them mail.
+async function notifyIfJustFlagged(email: string) {
   try {
     const recentFailures = await prisma.loginAttempt.count({
-      where: {
-        email,
-        success: false,
-        createdAt: { gte: new Date(Date.now() - LOCKOUT_WINDOW_MS) },
-      },
+      where: { email, success: false, createdAt: { gte: new Date(Date.now() - LOGIN_WINDOW_MS) } },
     });
-    return recentFailures >= LOCKOUT_MAX_ATTEMPTS;
-  } catch (error) {
-    console.error("Failed to check login lockout state:", error);
-    return false; // fail open — a DB hiccup here must never itself block legitimate logins
-  }
-}
-
-// Fires exactly once per lockout, not on every attempt while already
-// locked — called right after logging the failed attempt that pushes the
-// count from (LOCKOUT_MAX_ATTEMPTS - 1) to LOCKOUT_MAX_ATTEMPTS.
-async function notifyIfJustLockedOut(email: string) {
-  try {
-    const recentFailures = await prisma.loginAttempt.count({
-      where: { email, success: false, createdAt: { gte: new Date(Date.now() - LOCKOUT_WINDOW_MS) } },
-    });
-    if (recentFailures === LOCKOUT_MAX_ATTEMPTS) {
-      await sendAccountLockedNotification({ email, windowMinutes: LOCKOUT_WINDOW_MS / 60000 });
+    if (recentFailures === CAPTCHA_AFTER_FAILURES) {
+      await sendAccountLockedNotification({ email, windowMinutes: LOGIN_WINDOW_MS / 60000 });
     }
   } catch (error) {
     console.error("Failed to check/send lockout notification:", error);
   }
 }
+
+// Brute-force rules (per IP, per email, per email+IP, Turnstile, fail closed)
+// are in lib/login-protection.ts.
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -77,20 +72,46 @@ export const authOptions: NextAuthOptions = {
         password: { label: "Password", type: "password" },
         // Populated only on the login page's second step, once the server
         // has told it this account needs a code — see the "2FA_REQUIRED"
-        // sentinel below and app/login/page.tsx.
+        // sentinel below and app/login/LoginForm.tsx.
         totpCode: { label: "Authenticator code", type: "text" },
         backupCode: { label: "Backup code", type: "text" },
+        // Cloudflare Turnstile token, sent once the server has answered
+        // "CAPTCHA_REQUIRED" (lib/login-protection.ts).
+        turnstileToken: { label: "Verification", type: "text" },
       },
       async authorize(credentials, req) {
         if (!credentials?.email || !credentials?.password) {
           throw new Error("Missing email or password");
         }
+        if (credentials.email.length > 320 || credentials.password.length > 1024) {
+          throw new Error("Invalid credentials");
+        }
 
         const ip = extractIp(req?.headers as Record<string, string> | undefined);
         const userAgent = extractUserAgent(req?.headers as Record<string, string> | undefined);
+        const typedEmail = credentials.email.trim();
+        const email = normalizeLoginEmail(typedEmail);
 
-        if (await isLockedOut(credentials.email)) {
-          throw new Error("Too many failed login attempts. Please try again in 15 minutes.");
+        // Cloudflare's per-IP limiter counts every attempt, successful ones
+        // too. It's approximate and per location; the database counts below
+        // are the real rule.
+        if (!(await withinRateLimit("LOGIN_IP_LIMITER", ip ?? UNKNOWN_IP))) {
+          throw new Error(BLOCKED_MESSAGE);
+        }
+
+        let counts;
+        try {
+          counts = await countRecentFailures(prisma.loginAttempt, email, ip);
+        } catch (error) {
+          // Fail closed: without the counts there is no brute-force protection.
+          console.error("Failed to read login attempts:", error);
+          throw new Error(UNAVAILABLE_MESSAGE);
+        }
+        const gate = decideLoginGate(counts, isTurnstileConfigured());
+        if (gate.kind === "blocked") throw new Error(BLOCKED_MESSAGE);
+        if (gate.kind === "captcha" && !(await verifyTurnstileToken(credentials.turnstileToken, ip))) {
+          // Not logged as a failure: no password was checked.
+          throw new Error(CAPTCHA_REQUIRED);
         }
 
         // Login never creates accounts. There used to be a "first login on an
@@ -99,26 +120,21 @@ export const authOptions: NextAuthOptions = {
         // reset, restore or migration. The first Super Admin is now created
         // by someone with database credentials: `npm run admin:create`
         // (scripts/create-super-admin.mjs, see docs/admin-roles.md).
-        const user = await prisma.user.findUnique({
-          where: { email: credentials.email }
-        });
+        // Looked up as typed first (existing accounts may have mixed case).
+        const user =
+          (await prisma.user.findUnique({ where: { email: typedEmail } })) ??
+          (email !== typedEmail ? await prisma.user.findUnique({ where: { email } }) : null);
 
-        if (!user || !user.password) {
-          await logAttempt(credentials.email, false, ip);
-          await notifyIfJustLockedOut(credentials.email);
+        if (!user || !user.password || !ALL_ROLES.includes(user.role)) {
+          await logAttempt(email, false, ip);
           throw new Error("Invalid credentials");
-        }
-
-        if (!ALL_ROLES.includes(user.role)) {
-          await logAttempt(credentials.email, false, ip);
-          throw new Error("Access denied: You must be a team member.");
         }
 
         const isPasswordValid = await bcrypt.compare(credentials.password, user.password);
 
         if (!isPasswordValid) {
-          await logAttempt(credentials.email, false, ip);
-          await notifyIfJustLockedOut(credentials.email);
+          await logAttempt(email, false, ip);
+          await notifyIfJustFlagged(email);
           throw new Error("Invalid credentials");
         }
 
@@ -129,7 +145,7 @@ export const authOptions: NextAuthOptions = {
           if (!totpCode && !backupCode) {
             // Password was correct — don't log this as a failure, the
             // client is about to immediately retry with a code. The
-            // sentinel string is matched exactly by app/login/page.tsx.
+            // sentinel string is matched exactly by app/login/LoginForm.tsx.
             throw new Error("2FA_REQUIRED");
           }
 
@@ -145,13 +161,13 @@ export const authOptions: NextAuthOptions = {
           }
 
           if (!twoFactorValid) {
-            await logAttempt(credentials.email, false, ip);
-            await notifyIfJustLockedOut(credentials.email);
+            await logAttempt(email, false, ip);
+            await notifyIfJustFlagged(email);
             throw new Error("Invalid two-factor code");
           }
         }
 
-        await logAttempt(credentials.email, true, ip);
+        await logAttempt(email, true, ip);
         const sessionId = await createAdminSession(user.id, ip, userAgent);
         return {
           id: user.id,
@@ -200,6 +216,9 @@ export const authOptions: NextAuthOptions = {
   },
   session: {
     strategy: "jwt",
+    // The cookie's own lifetime. lib/session-tracking.ts also ends a session
+    // after ADMIN_IDLE_TIMEOUT_MS without activity and ADMIN_MAX_SESSION_AGE_MS
+    // after sign-in, whichever comes first.
     maxAge: 30 * 24 * 60 * 60, // 30 days
   },
   // A getter so the secret is resolved per request, not when this module
