@@ -2,6 +2,7 @@
 
 import { normalizeSchemaJsonInput } from "@/lib/json-ld";
 import prisma from "@/lib/prisma";
+import { parseAdminInput, serviceInput } from "@/lib/admin-input";
 import { revalidatePath } from "@/lib/revalidate";
 import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
 import { logAudit } from "@/lib/audit-log";
@@ -12,7 +13,7 @@ import { checkDeleteDependencies, deleteAuditLabel, type DeleteOptions } from "@
 
 // SEO fields here are read back out by lib/seo-change-log to build the SEO
 // Change Impact log, so keep this in parity with SEO_CHANGE_FIELDS.
-function serviceSnapshot(service: any) {
+function serviceSnapshot(service: Record<string, unknown>) {
   return {
     title: service.title,
     slug: service.slug,
@@ -78,11 +79,14 @@ export async function getServiceBySlug(slug: string) {
   }
 }
 
-export async function createService(data: any) {
+export async function createService(raw: unknown) {
   try {
     await requirePermission("CREATE");
+    const input = parseAdminInput(serviceInput, raw);
+    if (!input.ok) return { success: false as const, error: input.error };
+    const data = input.data;
     const schemaJson = normalizeSchemaJsonInput(data.schemaJson);
-    if (!schemaJson.ok) return { success: false, error: schemaJson.error };
+    if (!schemaJson.ok) return { success: false as const, error: schemaJson.error };
     const service = await prisma.agencyService.create({
       data: { ...data, schemaJson: schemaJson.value, content: data.content ? sanitizeRichText(data.content) : data.content },
     });
@@ -104,30 +108,34 @@ export async function createService(data: any) {
     if (service.isIndexable && service.slug) {
       await notifySearchEnginesOfUrl(`/services/${service.slug}`);
     }
-    return { success: true, service };
-  } catch (error: any) {
+    return { success: true as const, service };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error("Failed to create service:", error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }
 
-export async function updateService(id: string, data: any) {
+export async function updateService(id: string, raw: unknown) {
   try {
     await requirePermission("EDIT");
     const before = await prisma.agencyService.findUnique({ where: { id } });
     if (!before) {
-      return { success: false, error: "Service not found" };
+      return { success: false as const, error: "Service not found" };
     }
-    const { expectedUpdatedAt, ...updateData } = data;
+    const expectedUpdatedAt = (raw as { expectedUpdatedAt?: string | Date | null } | null)?.expectedUpdatedAt;
+    const input = parseAdminInput(serviceInput, raw, { partial: true });
+    if (!input.ok) return { success: false as const, error: input.error };
+    const updateData = input.data;
     const staleError = checkStale(expectedUpdatedAt, before.updatedAt);
     if (staleError) {
-      return { success: false, error: staleError, stale: true };
+      return { success: false as const, error: staleError, stale: true };
     }
     const schemaJson = normalizeSchemaJsonInput(updateData.schemaJson);
-    if (!schemaJson.ok) return { success: false, error: schemaJson.error };
+    if (!schemaJson.ok) return { success: false as const, error: schemaJson.error };
 
     const service = await prisma.agencyService.update({
       where: { id },
@@ -152,13 +160,14 @@ export async function updateService(id: string, data: any) {
     if (service.isIndexable && service.slug && !before.isIndexable) {
       await notifySearchEnginesOfUrl(`/services/${service.slug}`);
     }
-    return { success: true, service };
-  } catch (error: any) {
+    return { success: true as const, service };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error(`Failed to update service ${id}:`, error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }
 
@@ -184,12 +193,13 @@ export async function deleteService(id: string, options?: DeleteOptions) {
       entityLabel: deleteAuditLabel(before?.title, dependencies),
       before: before ? serviceSnapshot(before) : undefined,
     });
-    return { success: true };
-  } catch (error: any) {
+    return { success: true as const };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error(`Failed to delete service ${id}:`, error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }

@@ -2,6 +2,7 @@
 
 import { normalizeSchemaJsonInput } from "@/lib/json-ld";
 import { prisma } from "@/lib/prisma";
+import { contentInputError } from "@/lib/admin-input";
 import { revalidatePath, revalidatePublicSite } from "@/lib/revalidate";
 import { slugify } from "@/lib/utils";
 import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
@@ -16,7 +17,7 @@ import { checkDeleteDependencies, deleteAuditLabel, type DeleteOptions } from "@
 
 // SEO fields here are read back out by lib/seo-change-log to build the SEO
 // Change Impact log, so keep this in parity with SEO_CHANGE_FIELDS.
-function pageSnapshot(page: any) {
+function pageSnapshot(page: Record<string, unknown>) {
   return {
     title: page.title,
     slug: page.slug,
@@ -72,9 +73,12 @@ export async function getPage(id: string) {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- checked by contentInputError (lib/admin-input.ts) before use
 export async function createPage(data: any) {
   try {
     const session = await requirePermission("CREATE");
+    const inputError = contentInputError(data);
+    if (inputError) return { success: false, error: inputError };
     const slug = slugify(data.slug || data.title);
     if (!slug) {
       return { success: false, error: "Slug cannot be empty" };
@@ -131,7 +135,8 @@ export async function createPage(data: any) {
       data.changeSummary || "Initial version"
     );
     return { success: true, data: page };
-  } catch (error: any) {
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
       return { success: false, error: error.message };
     }
@@ -143,9 +148,12 @@ export async function createPage(data: any) {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- checked by contentInputError (lib/admin-input.ts) before use
 export async function updatePage(id: string, data: any) {
   try {
     const session = await requirePermission("EDIT");
+    const inputError = contentInputError(data, { partial: true });
+    if (inputError) return { success: false, error: inputError };
     const slug = slugify(data.slug || data.title);
     if (!slug) {
       return { success: false, error: "Slug cannot be empty" };
@@ -212,7 +220,8 @@ export async function updatePage(id: string, data: any) {
       data.changeSummary
     );
     return { success: true, data: page };
-  } catch (error: any) {
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
       return { success: false, error: error.message };
     }
@@ -246,7 +255,8 @@ export async function deletePage(id: string, options?: DeleteOptions) {
       before: before ? pageSnapshot(before) : undefined,
     });
     return { success: true };
-  } catch (error: any) {
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
       return { success: false, error: error.message };
     }

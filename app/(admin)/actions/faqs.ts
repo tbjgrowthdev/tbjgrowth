@@ -1,6 +1,7 @@
 "use server";
 
 import prisma from "@/lib/prisma";
+import { parseAdminInput, faqInput } from "@/lib/admin-input";
 import { revalidatePath } from "@/lib/revalidate";
 import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
 import { logAudit } from "@/lib/audit-log";
@@ -30,9 +31,12 @@ export async function getFaq(id: string) {
   }
 }
 
-export async function createFaq(data: any) {
+export async function createFaq(raw: unknown) {
   try {
     await requirePermission("CREATE");
+    const input = parseAdminInput(faqInput, raw);
+    if (!input.ok) return { success: false as const, error: input.error };
+    const data = input.data;
     const faq = await prisma.faq.create({
       data,
     });
@@ -46,19 +50,23 @@ export async function createFaq(data: any) {
       entityLabel: faq.question,
       after: faq,
     });
-    return { success: true, faq };
-  } catch (error: any) {
+    return { success: true as const, faq };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error("Failed to create FAQ:", error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }
 
-export async function updateFaq(id: string, data: any) {
+export async function updateFaq(id: string, raw: unknown) {
   try {
     await requirePermission("EDIT");
+    const input = parseAdminInput(faqInput, raw, { partial: true });
+    if (!input.ok) return { success: false as const, error: input.error };
+    const data = input.data;
     const before = await prisma.faq.findUnique({ where: { id } });
     const faq = await prisma.faq.update({
       where: { id },
@@ -75,13 +83,14 @@ export async function updateFaq(id: string, data: any) {
       before,
       after: faq,
     });
-    return { success: true, faq };
-  } catch (error: any) {
+    return { success: true as const, faq };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error(`Failed to update FAQ ${id}:`, error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }
 
@@ -102,12 +111,13 @@ export async function deleteFaq(id: string) {
       entityLabel: before?.question,
       before,
     });
-    return { success: true };
-  } catch (error: any) {
+    return { success: true as const };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error(`Failed to delete FAQ ${id}:`, error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }

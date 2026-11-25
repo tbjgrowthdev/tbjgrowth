@@ -1,6 +1,7 @@
 "use server";
 
 import prisma from "@/lib/prisma";
+import { parseAdminInput, partnerInput } from "@/lib/admin-input";
 import { revalidatePath } from "@/lib/revalidate";
 import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
 import { logAudit } from "@/lib/audit-log";
@@ -29,9 +30,12 @@ export async function getPartner(id: string) {
   }
 }
 
-export async function createPartner(data: any) {
+export async function createPartner(raw: unknown) {
   try {
     await requirePermission("CREATE");
+    const input = parseAdminInput(partnerInput, raw);
+    if (!input.ok) return { success: false as const, error: input.error };
+    const data = input.data;
     const partner = await prisma.trustedPartner.create({
       data,
     });
@@ -45,19 +49,23 @@ export async function createPartner(data: any) {
       entityLabel: partner.name,
       after: partner,
     });
-    return { success: true, partner };
-  } catch (error: any) {
+    return { success: true as const, partner };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error("Failed to create partner:", error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }
 
-export async function updatePartner(id: string, data: any) {
+export async function updatePartner(id: string, raw: unknown) {
   try {
     await requirePermission("EDIT");
+    const input = parseAdminInput(partnerInput, raw, { partial: true });
+    if (!input.ok) return { success: false as const, error: input.error };
+    const data = input.data;
     const before = await prisma.trustedPartner.findUnique({ where: { id } });
     const partner = await prisma.trustedPartner.update({
       where: { id },
@@ -74,13 +82,14 @@ export async function updatePartner(id: string, data: any) {
       before,
       after: partner,
     });
-    return { success: true, partner };
-  } catch (error: any) {
+    return { success: true as const, partner };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error(`Failed to update partner ${id}:`, error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }
 
@@ -101,12 +110,13 @@ export async function deletePartner(id: string) {
       entityLabel: before?.name,
       before,
     });
-    return { success: true };
-  } catch (error: any) {
+    return { success: true as const };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error(`Failed to delete partner ${id}:`, error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }

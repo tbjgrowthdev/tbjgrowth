@@ -2,6 +2,7 @@
 
 import { cache } from "react";
 import prisma from "@/lib/prisma";
+import { parseAdminInput, siteSettingsInput } from "@/lib/admin-input";
 import { revalidatePath } from "@/lib/revalidate";
 import { requirePermission, AuthError } from "@/lib/auth-guard";
 import { logAudit } from "@/lib/audit-log";
@@ -30,9 +31,12 @@ export const getSiteSettings = cache(async function getSiteSettings() {
   }
 });
 
-export async function updateSiteSettings(id: string, data: any) {
+export async function updateSiteSettings(id: string, raw: unknown) {
   try {
     await requirePermission("SETTINGS_MANAGEMENT");
+    const input = parseAdminInput(siteSettingsInput, raw, { partial: true });
+    if (!input.ok) return { success: false as const, error: input.error };
+    const data: Record<string, unknown> = { ...input.data };
     // Fonts are an allowlist: anything else is refused, not stored.
     for (const [field, role, script] of [
       ["headingFont", "heading", "latin"],
@@ -42,7 +46,7 @@ export async function updateSiteSettings(id: string, data: any) {
     ] as const) {
       if (data && field in data) {
         if (data[field] === "" || data[field] == null) data[field] = null;
-        else if (normalizeFontKey(data[field], role, script) === null) return { success: false, error: `Unknown ${script} ${role} font` };
+        else if (normalizeFontKey(String(data[field]), role, script) === null) return { success: false as const, error: `Unknown ${script} ${role} font` };
       }
     }
     const before = await prisma.siteSetting.findUnique({ where: { id } });
@@ -61,13 +65,14 @@ export async function updateSiteSettings(id: string, data: any) {
       before: before ?? undefined,
       after: settings,
     });
-    return { success: true, settings };
-  } catch (error: any) {
+    return { success: true as const, settings };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error("Failed to update settings:", error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }
 
@@ -87,12 +92,13 @@ export async function generateIndexNowKey() {
       entityType: "SiteSetting",
       entityLabel: "IndexNow key regenerated",
     });
-    return { success: true, key };
-  } catch (error: any) {
+    return { success: true as const, key };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error("Failed to generate IndexNow key:", error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }

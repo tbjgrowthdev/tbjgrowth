@@ -2,6 +2,7 @@
 
 import { normalizeSchemaJsonInput } from "@/lib/json-ld";
 import prisma from "@/lib/prisma";
+import { contentInputError } from "@/lib/admin-input";
 import { revalidatePath } from "@/lib/revalidate";
 import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
 import { logAudit } from "@/lib/audit-log";
@@ -56,6 +57,8 @@ export async function getLocationBySlug(slug: string) {
 export async function createLocation(data: Record<string, unknown>) {
   try {
     await requirePermission("CREATE");
+    const inputError = contentInputError(data);
+    if (inputError) return { success: false, error: inputError };
     const schemaJson = normalizeSchemaJsonInput(data.schemaJson);
     if (!schemaJson.ok) return { success: false, error: schemaJson.error };
     const location = await prisma.location.create({ data: { ...data, schemaJson: schemaJson.value } as Parameters<typeof prisma.location.create>[0]["data"] });
@@ -89,6 +92,8 @@ export async function createLocation(data: Record<string, unknown>) {
 export async function updateLocation(id: string, data: Record<string, unknown>) {
   try {
     await requirePermission("EDIT");
+    const inputError = contentInputError(data, { partial: true });
+    if (inputError) return { success: false, error: inputError };
     const before = await prisma.location.findUnique({ where: { id } });
     if (!before) {
       return { success: false, error: "Location not found" };

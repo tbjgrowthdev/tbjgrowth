@@ -2,6 +2,7 @@
 
 import { normalizeSchemaJsonInput } from "@/lib/json-ld";
 import { prisma } from "@/lib/prisma";
+import { contentInputError } from "@/lib/admin-input";
 import { revalidatePath, revalidatePublicSite } from "@/lib/revalidate";
 import { slugify } from "@/lib/utils";
 import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
@@ -16,7 +17,7 @@ import { checkDeleteDependencies, deleteAuditLabel, type DeleteOptions } from "@
 
 // SEO fields here are read back out by lib/seo-change-log to build the SEO
 // Change Impact log, so keep this in parity with SEO_CHANGE_FIELDS.
-function caseStudySnapshot(cs: any) {
+function caseStudySnapshot(cs: Record<string, unknown>) {
   return {
     title: cs.title,
     slug: cs.slug,
@@ -90,9 +91,12 @@ export async function getFeaturedCaseStudies(limit = 6) {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- checked by contentInputError (lib/admin-input.ts) before use
 export async function createCaseStudy(data: any) {
   try {
     const session = await requirePermission("CREATE");
+    const inputError = contentInputError(data);
+    if (inputError) return { success: false, error: inputError };
     const slug = slugify(data.slug || data.title);
 
     if (!slug) {
@@ -163,7 +167,8 @@ export async function createCaseStudy(data: any) {
       data.changeSummary || "Initial version"
     );
     return { success: true, data: caseStudy };
-  } catch (error: any) {
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
       return { success: false, error: error.message };
     }
@@ -175,9 +180,12 @@ export async function createCaseStudy(data: any) {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- checked by contentInputError (lib/admin-input.ts) before use
 export async function updateCaseStudy(id: string, data: any) {
   try {
     const session = await requirePermission("EDIT");
+    const inputError = contentInputError(data, { partial: true });
+    if (inputError) return { success: false, error: inputError };
     const slug = slugify(data.slug || data.title);
 
     if (!slug) {
@@ -257,7 +265,8 @@ export async function updateCaseStudy(id: string, data: any) {
       data.changeSummary
     );
     return { success: true, data: caseStudy };
-  } catch (error: any) {
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
       return { success: false, error: error.message };
     }
@@ -291,7 +300,8 @@ export async function deleteCaseStudy(id: string, options?: DeleteOptions) {
       before: before ? caseStudySnapshot(before) : undefined,
     });
     return { success: true };
-  } catch (error: any) {
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
       return { success: false, error: error.message };
     }

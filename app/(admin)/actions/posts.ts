@@ -2,6 +2,7 @@
 
 import { normalizeSchemaJsonInput } from "@/lib/json-ld";
 import { prisma } from "@/lib/prisma";
+import { contentInputError } from "@/lib/admin-input";
 import { revalidatePath, revalidatePublicSite } from "@/lib/revalidate";
 import { slugify } from "@/lib/utils";
 import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
@@ -18,7 +19,7 @@ import { checkDeleteDependencies, deleteAuditLabel, type DeleteOptions } from "@
 // Metadata only — excludes content so the audit log doesn't bloat. The SEO
 // fields here are read back out by lib/seo-change-log to build the SEO
 // Change Impact log, so keep this in parity with SEO_CHANGE_FIELDS.
-function postSnapshot(post: any) {
+function postSnapshot(post: Record<string, unknown>) {
   return {
     title: post.title,
     slug: post.slug,
@@ -75,9 +76,12 @@ export async function getPost(id: string) {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- checked by contentInputError (lib/admin-input.ts) before use
 export async function createPost(data: any) {
   try {
     const session = await requirePermission("CREATE");
+    const inputError = contentInputError(data);
+    if (inputError) return { success: false, error: inputError };
     const slug = slugify(data.slug || data.title);
 
     if (!slug) {
@@ -140,7 +144,8 @@ export async function createPost(data: any) {
       data.changeSummary || "Initial version"
     );
     return { success: true, data: post };
-  } catch (error: any) {
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
       return { success: false, error: error.message };
     }
@@ -153,17 +158,20 @@ export async function createPost(data: any) {
 }
 
 // The last meaningful line of an error (Prisma puts the actual reason last), for showing to the admin.
-function shortReason(error: any): string {
-  const lines = String(error?.message || error || "unknown error")
+function shortReason(error: unknown): string {
+  const lines = String((error as { message?: string } | null)?.message || error || "unknown error")
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
   return (lines[lines.length - 1] || "unknown error").slice(0, 200);
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- checked by contentInputError (lib/admin-input.ts) before use
 export async function updatePost(id: string, data: any) {
   try {
     const session = await requirePermission("EDIT");
+    const inputError = contentInputError(data, { partial: true });
+    if (inputError) return { success: false, error: inputError };
     const slug = slugify(data.slug || data.title);
 
     if (!slug) {
@@ -237,7 +245,8 @@ export async function updatePost(id: string, data: any) {
       data.changeSummary
     );
     return { success: true, data: post };
-  } catch (error: any) {
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
       return { success: false, error: error.message };
     }
@@ -273,7 +282,8 @@ export async function deletePost(id: string, options?: DeleteOptions) {
       before: before ? postSnapshot(before) : undefined,
     });
     return { success: true };
-  } catch (error: any) {
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
       return { success: false, error: error.message };
     }

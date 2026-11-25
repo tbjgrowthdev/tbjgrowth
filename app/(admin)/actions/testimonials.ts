@@ -1,11 +1,12 @@
 "use server";
 
 import prisma from "@/lib/prisma";
+import { parseAdminInput, testimonialInput } from "@/lib/admin-input";
 import { revalidatePath } from "@/lib/revalidate";
 import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
 import { logAudit } from "@/lib/audit-log";
 
-function testimonialSnapshot(t: any) {
+function testimonialSnapshot(t: Record<string, unknown>) {
   return { clientName: t.clientName, role: t.role, company: t.company, industry: t.industry, rating: t.rating, order: t.order };
 }
 
@@ -34,9 +35,12 @@ export async function getTestimonial(id: string) {
   }
 }
 
-export async function createTestimonial(data: any) {
+export async function createTestimonial(raw: unknown) {
   try {
     await requirePermission("CREATE");
+    const input = parseAdminInput(testimonialInput, raw);
+    if (!input.ok) return { success: false as const, error: input.error };
+    const data = input.data;
     const testimonial = await prisma.testimonial.create({
       data,
     });
@@ -51,19 +55,23 @@ export async function createTestimonial(data: any) {
       entityLabel: testimonial.clientName,
       after: testimonialSnapshot(testimonial),
     });
-    return { success: true, testimonial };
-  } catch (error: any) {
+    return { success: true as const, testimonial };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error("Failed to create testimonial:", error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }
 
-export async function updateTestimonial(id: string, data: any) {
+export async function updateTestimonial(id: string, raw: unknown) {
   try {
     await requirePermission("EDIT");
+    const input = parseAdminInput(testimonialInput, raw, { partial: true });
+    if (!input.ok) return { success: false as const, error: input.error };
+    const data = input.data;
     const existing = await prisma.testimonial.findUnique({ where: { id } });
     const testimonial = await prisma.testimonial.update({
       where: { id },
@@ -81,13 +89,14 @@ export async function updateTestimonial(id: string, data: any) {
       before: existing && testimonialSnapshot(existing),
       after: testimonialSnapshot(testimonial),
     });
-    return { success: true, testimonial };
-  } catch (error: any) {
+    return { success: true as const, testimonial };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error(`Failed to update testimonial ${id}:`, error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }
 
@@ -109,12 +118,13 @@ export async function deleteTestimonial(id: string) {
       entityLabel: before?.clientName,
       before: before && testimonialSnapshot(before),
     });
-    return { success: true };
-  } catch (error: any) {
+    return { success: true as const };
+  } catch (caught) {
+    const error = caught as { message: string; code?: string; stack?: string };
     if (error instanceof AuthError) {
-      return { success: false, error: error.message };
+      return { success: false as const, error: error.message };
     }
     console.error(`Failed to delete testimonial ${id}:`, error);
-    return { success: false, error: error.message };
+    return { success: false as const, error: error.message };
   }
 }
