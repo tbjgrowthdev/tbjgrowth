@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizeSchemaJsonInput } from "@/lib/json-ld";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath, revalidatePublicSite } from "@/lib/revalidate";
 import { slugify } from "@/lib/utils";
@@ -82,6 +83,8 @@ export async function createPost(data: any) {
     if (!slug) {
       return { success: false, error: "Slug cannot be empty" };
     }
+    const schemaJson = normalizeSchemaJsonInput(data.schemaJson);
+    if (!schemaJson.ok) return { success: false, error: schemaJson.error };
 
     // Content always starts as a draft, including AI-assisted drafts — the
     // caller's requested status is never trusted directly; it only reaches
@@ -107,7 +110,7 @@ export async function createPost(data: any) {
         twitterTitle: data.twitterTitle,
         twitterDescription: data.twitterDescription,
         twitterImage: data.twitterImage,
-        schemaJson: data.schemaJson,
+        schemaJson: schemaJson.value,
         status: "DRAFT",
         isIndexable: data.isIndexable ?? true,
         allowFollow: data.allowFollow ?? true,
@@ -166,6 +169,8 @@ export async function updatePost(id: string, data: any) {
     if (!slug) {
       return { success: false, error: "Slug cannot be empty" };
     }
+    const schemaJson = normalizeSchemaJsonInput(data.schemaJson);
+    if (!schemaJson.ok) return { success: false, error: schemaJson.error };
 
     const before = await prisma.post.findUnique({ where: { id } });
     if (!before) {
@@ -200,7 +205,7 @@ export async function updatePost(id: string, data: any) {
         twitterTitle: data.twitterTitle,
         twitterDescription: data.twitterDescription,
         twitterImage: data.twitterImage,
-        schemaJson: data.schemaJson,
+        schemaJson: schemaJson.value,
         isIndexable: data.isIndexable ?? true,
         allowFollow: data.allowFollow ?? true,
         maxSnippet: data.maxSnippet ?? -1,

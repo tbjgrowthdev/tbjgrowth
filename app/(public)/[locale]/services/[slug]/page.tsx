@@ -4,7 +4,8 @@ import prisma from "@/lib/prisma";
 import { getServiceBySlug } from "@/app/(admin)/actions/services";
 import { fallbackServices } from "@/lib/fallback-services";
 import ServiceDetailClient from "./ServiceDetailClient";
-import JsonLd from "@/components/JsonLd";
+import JsonLd, { StoredJsonLd } from "@/components/JsonLd";
+import { parseStoredSchema } from "@/lib/json-ld";
 import { breadcrumbSchema, faqPageSchema } from "@/lib/schema";
 import { buildAutoSchema } from "@/lib/schema-engine";
 import { resolveSocialMeta, buildRobotsMeta } from "@/lib/seo-meta";
@@ -104,6 +105,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
   }
 
   const faqs = "faqs" in service && service.faqs ? service.faqs : [];
+  const customSchema = parseStoredSchema("schemaJson" in service ? service.schemaJson : null);
 
   return (
     <>
@@ -117,7 +119,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
           // Service's own schemaJson (from the admin's Schema Builder) replaces
           // the engine's auto-generated Service schema when set — same
           // override pattern as blog/[slug] and case-studies/[slug].
-          "schemaJson" in service && service.schemaJson
+          customSchema
             ? null
             : buildAutoSchema({
                 contentType: "SERVICE",
@@ -129,9 +131,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
           faqs.length > 0 ? faqPageSchema(faqs) : null,
         ]}
       />
-      {"schemaJson" in service && service.schemaJson && (
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: service.schemaJson }} />
-      )}
+      <StoredJsonLd schema={customSchema} />
       <ServiceDetailClient service={{ ...service, content: sanitizeRichText(service.content) }} localePrefix={locale.prefix} />
     </>
   );

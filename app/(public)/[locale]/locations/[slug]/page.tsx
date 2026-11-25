@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { getLocationBySlug } from "@/app/(admin)/actions/locations";
 import LocationDetailClient from "./LocationDetailClient";
-import JsonLd from "@/components/JsonLd";
+import JsonLd, { StoredJsonLd } from "@/components/JsonLd";
+import { parseStoredSchema } from "@/lib/json-ld";
 import { breadcrumbSchema, faqPageSchema, locationLocalBusinessSchema } from "@/lib/schema";
 import { resolveSocialMeta, buildRobotsMeta } from "@/lib/seo-meta";
 import { getSiteSettings } from "@/app/(admin)/actions/settings";
@@ -78,6 +79,7 @@ export default async function LocationDetailPage({ params }: { params: Promise<{
 
   const faqs = location.faqs || [];
   const serviceAreas = parseServiceAreas(location.serviceAreas);
+  const customSchema = parseStoredSchema(location.schemaJson);
 
   return (
     <>
@@ -92,11 +94,11 @@ export default async function LocationDetailPage({ params }: { params: Promise<{
           // replaces the auto-generated LocalBusiness schema when set — same
           // override pattern as blog/[slug], case-studies/[slug] and
           // services/[slug].
-          location.schemaJson ? null : locationLocalBusinessSchema(location, serviceAreas),
+          customSchema ? null : locationLocalBusinessSchema(location, serviceAreas),
           faqs.length > 0 ? faqPageSchema(faqs) : null,
         ]}
       />
-      {location.schemaJson && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: location.schemaJson }} />}
+      <StoredJsonLd schema={customSchema} />
       <LocationDetailClient location={location} serviceAreas={serviceAreas} faqs={faqs} />
     </>
   );

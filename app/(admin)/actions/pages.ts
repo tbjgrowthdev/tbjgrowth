@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizeSchemaJsonInput } from "@/lib/json-ld";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath, revalidatePublicSite } from "@/lib/revalidate";
 import { slugify } from "@/lib/utils";
@@ -78,6 +79,8 @@ export async function createPage(data: any) {
     if (!slug) {
       return { success: false, error: "Slug cannot be empty" };
     }
+    const schemaJson = normalizeSchemaJsonInput(data.schemaJson);
+    if (!schemaJson.ok) return { success: false, error: schemaJson.error };
 
     const blocks = blocksUpdate(data.blocks);
     if (!blocks.ok) return { success: false, error: blocks.error };
@@ -102,7 +105,7 @@ export async function createPage(data: any) {
         twitterTitle: data.twitterTitle,
         twitterDescription: data.twitterDescription,
         twitterImage: data.twitterImage,
-        schemaJson: data.schemaJson,
+        schemaJson: schemaJson.value,
         status: "DRAFT",
         isIndexable: data.isIndexable ?? true,
         allowFollow: data.allowFollow ?? true,
@@ -147,6 +150,8 @@ export async function updatePage(id: string, data: any) {
     if (!slug) {
       return { success: false, error: "Slug cannot be empty" };
     }
+    const schemaJson = normalizeSchemaJsonInput(data.schemaJson);
+    if (!schemaJson.ok) return { success: false, error: schemaJson.error };
 
     const before = await prisma.page.findUnique({ where: { id } });
     if (!before) {
@@ -179,7 +184,7 @@ export async function updatePage(id: string, data: any) {
         twitterTitle: data.twitterTitle,
         twitterDescription: data.twitterDescription,
         twitterImage: data.twitterImage,
-        schemaJson: data.schemaJson,
+        schemaJson: schemaJson.value,
         isIndexable: data.isIndexable ?? true,
         allowFollow: data.allowFollow ?? true,
         maxSnippet: data.maxSnippet ?? -1,

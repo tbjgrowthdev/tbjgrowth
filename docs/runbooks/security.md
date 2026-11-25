@@ -192,11 +192,31 @@ Already covered by the framework, no code added:
   `pages.ts`, `cases.ts`, `services.ts`) and again where it's rendered
   (the four public detail pages) as defense in depth against anything
   stored before this fix existed.
-- JSON-LD `dangerouslySetInnerHTML` blocks (`components/JsonLd.tsx`,
-  `SchemaRenderer.tsx`, and the inline `<script type="application/ld+json">`
-  tags) are unaffected — those serialize our own server-built objects via
-  `JSON.stringify`, never raw user/admin HTML, and `application/ld+json` is
-  non-executable regardless.
+- **Found and fixed (JSON-LD)**: the earlier note here said JSON-LD was safe
+  because `application/ld+json` doesn't execute. That was wrong. The HTML
+  parser ends any `<script>` at the first `</script`, whatever its type, and
+  `JSON.stringify` doesn't escape `<`. A post title, or a `schemaJson`
+  override (stored exactly as typed and printed raw on the post, page, case
+  study, service and location pages), containing `</script><script>…` broke
+  out and ran for every visitor. Any account that can edit content, down to
+  `CONTRIBUTOR`, could plant it, and the CSP's `'unsafe-inline'` doesn't
+  stop it.
+- Fixed with `lib/json-ld.ts`:
+  - `serializeJsonLd()` escapes `<`, `>`, `&`, U+2028 and U+2029 as JSON
+    `\uXXXX` escapes (same data for search engines). It's the only
+    way JSON-LD reaches the page: `components/JsonLd.tsx` (`JsonLd`,
+    `StoredJsonLd`) and `SchemaRenderer.tsx` both use it.
+  - Stored `schemaJson` is never printed as text. The public pages call
+    `parseStoredSchema()` and render the parsed object through
+    `StoredJsonLd`. A value that isn't a JSON object (or list of objects) is
+    ignored and the auto-generated schema shows instead. This covers every
+    write path (admin forms, CSV import, automation, AI pipeline, version
+    restore) and anything stored before the fix.
+  - On save, the post/page/case study/service/location actions run
+    `normalizeSchemaJsonInput()`, which rejects anything that isn't a JSON
+    object or list of objects, or is over 20,000 characters.
+  - Rule: never put a `<script type="application/ld+json">` in a page
+    directly. Use `JsonLd` / `StoredJsonLd`.
 
 ## SQL injection
 

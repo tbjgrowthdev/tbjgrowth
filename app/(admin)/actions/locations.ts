@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizeSchemaJsonInput } from "@/lib/json-ld";
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "@/lib/revalidate";
 import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
@@ -55,7 +56,9 @@ export async function getLocationBySlug(slug: string) {
 export async function createLocation(data: Record<string, unknown>) {
   try {
     await requirePermission("CREATE");
-    const location = await prisma.location.create({ data: data as Parameters<typeof prisma.location.create>[0]["data"] });
+    const schemaJson = normalizeSchemaJsonInput(data.schemaJson);
+    if (!schemaJson.ok) return { success: false, error: schemaJson.error };
+    const location = await prisma.location.create({ data: { ...data, schemaJson: schemaJson.value } as Parameters<typeof prisma.location.create>[0]["data"] });
     revalidatePath("/locations");
     revalidatePath("/locations/[slug]", "page");
     revalidatePath("/admin/locations");
@@ -95,10 +98,12 @@ export async function updateLocation(id: string, data: Record<string, unknown>) 
     if (staleError) {
       return { success: false, error: staleError, stale: true };
     }
+    const schemaJson = normalizeSchemaJsonInput(updateData.schemaJson);
+    if (!schemaJson.ok) return { success: false, error: schemaJson.error };
 
     const location = await prisma.location.update({
       where: { id },
-      data: updateData as Parameters<typeof prisma.location.update>[0]["data"],
+      data: { ...updateData, schemaJson: schemaJson.value } as Parameters<typeof prisma.location.update>[0]["data"],
     });
     revalidatePath("/locations");
     revalidatePath("/locations/[slug]", "page");

@@ -1,7 +1,8 @@
 import { cache } from "react";
 import prisma from "@/lib/prisma";
 import { notFound } from "next/navigation";
-import JsonLd from "@/components/JsonLd";
+import JsonLd, { StoredJsonLd } from "@/components/JsonLd";
+import { parseStoredSchema } from "@/lib/json-ld";
 import { breadcrumbSchema } from "@/lib/schema";
 import { buildAutoSchema } from "@/lib/schema-engine";
 import { resolveSocialMeta, buildRobotsMeta } from "@/lib/seo-meta";
@@ -97,12 +98,13 @@ export default async function DynamicPage({ params }: { params: Promise<{ slug: 
     { name: page.title, path: withLocalePrefix(locale.prefix, `/${page.slug}`) },
   ]);
 
+  const customSchema = parseStoredSchema(page.schemaJson);
   return (
     // A leading hero draws its own background up to the top edge and pads itself below the navbar,
     // so the wrapper adds no top padding (it would show as a white gap above the hero).
     <main className={`min-h-screen bg-background ${blocks.length === 0 ? "pt-24 pb-20" : blocks[0].block.type === "hero" ? "pt-0 pb-0" : "pt-24 pb-0"}`}>
-      {page.schemaJson ? (
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: page.schemaJson }} />
+      {customSchema ? (
+        <StoredJsonLd schema={customSchema} />
       ) : (
         // The engine has no automatic schema type for generic Page content
         // (not Article-shaped) — buildAutoSchema always returns null here,

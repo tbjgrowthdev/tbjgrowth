@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizeSchemaJsonInput } from "@/lib/json-ld";
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "@/lib/revalidate";
 import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
@@ -80,8 +81,10 @@ export async function getServiceBySlug(slug: string) {
 export async function createService(data: any) {
   try {
     await requirePermission("CREATE");
+    const schemaJson = normalizeSchemaJsonInput(data.schemaJson);
+    if (!schemaJson.ok) return { success: false, error: schemaJson.error };
     const service = await prisma.agencyService.create({
-      data: { ...data, content: data.content ? sanitizeRichText(data.content) : data.content },
+      data: { ...data, schemaJson: schemaJson.value, content: data.content ? sanitizeRichText(data.content) : data.content },
     });
     revalidatePath("/");
     revalidatePath("/services");
@@ -123,10 +126,12 @@ export async function updateService(id: string, data: any) {
     if (staleError) {
       return { success: false, error: staleError, stale: true };
     }
+    const schemaJson = normalizeSchemaJsonInput(updateData.schemaJson);
+    if (!schemaJson.ok) return { success: false, error: schemaJson.error };
 
     const service = await prisma.agencyService.update({
       where: { id },
-      data: { ...updateData, content: updateData.content ? sanitizeRichText(updateData.content) : updateData.content },
+      data: { ...updateData, schemaJson: schemaJson.value, content: updateData.content ? sanitizeRichText(updateData.content) : updateData.content },
     });
     revalidatePath("/");
     revalidatePath("/services");

@@ -93,32 +93,12 @@ export const authOptions: NextAuthOptions = {
           throw new Error("Too many failed login attempts. Please try again in 15 minutes.");
         }
 
-        // Check if ANY user exists at all. If not, bootstrap the very first
-        // login as Super Admin — there's no other way to grant that role yet.
-        const userCount = await prisma.user.count();
-
-        if (userCount === 0) {
-          const hashedPassword = await bcrypt.hash(credentials.password, 10);
-          const newAdmin = await prisma.user.create({
-            data: {
-              email: credentials.email,
-              password: hashedPassword,
-              name: "System Admin",
-              role: "SUPER_ADMIN",
-            }
-          });
-          await logAttempt(credentials.email, true, ip);
-          const sessionId = await createAdminSession(newAdmin.id, ip, userAgent);
-          return {
-            id: newAdmin.id,
-            email: newAdmin.email,
-            name: newAdmin.name,
-            role: newAdmin.role,
-            sessionId,
-          };
-        }
-
-        // Standard login flow
+        // Login never creates accounts. There used to be a "first login on an
+        // empty User table becomes SUPER_ADMIN" shortcut here, which handed
+        // the top role to whoever reached /login first after a database
+        // reset, restore or migration. The first Super Admin is now created
+        // by someone with database credentials: `npm run admin:create`
+        // (scripts/create-super-admin.mjs, see docs/admin-roles.md).
         const user = await prisma.user.findUnique({
           where: { email: credentials.email }
         });

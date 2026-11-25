@@ -18,7 +18,9 @@ backups at all.
    the restored data has been checked).
 2. Pick the timestamp just before the incident.
 3. Once the restored branch looks correct (spot-check a few tables, admin
-   login works, recent content is there), either:
+   login works, recent content is there; if the restored data has no
+   usable admin account, create one with `npm run admin:create` as in
+   `docs/admin-roles.md`, because login never creates accounts), either:
    - Promote that branch to be the one `DATABASE_URL`/`DATABASE_URL_DIRECT`
      point at, or
    - Copy its connection string into the Worker's env vars.

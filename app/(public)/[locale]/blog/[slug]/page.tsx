@@ -11,7 +11,8 @@ import ReadingProgress from "@/components/Blog/ReadingProgress";
 import StickySidebar from "@/components/Blog/StickySidebar";
 import ShareButtons from "@/components/Blog/ShareButtons";
 import TableOfContents from "@/components/Blog/TableOfContents";
-import JsonLd from "@/components/JsonLd";
+import JsonLd, { StoredJsonLd } from "@/components/JsonLd";
+import { parseStoredSchema } from "@/lib/json-ld";
 import { breadcrumbSchema } from "@/lib/schema";
 import { buildAutoSchema } from "@/lib/schema-engine";
 import { getSiteSettings } from "@/app/(admin)/actions/settings";
@@ -176,10 +177,11 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
   const socialLink =
     "rounded-full bg-background p-2 text-muted transition-colors hover:text-brand-orange-deep dark:hover:text-brand-orange-light";
 
+  const customSchema = parseStoredSchema(post.schemaJson);
   return (
     <div className="bg-background pb-20 pt-28 lg:pt-32">
-      {post.schemaJson ? (
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: post.schemaJson }} />
+      {customSchema ? (
+        <StoredJsonLd schema={customSchema} />
       ) : (
         <JsonLd
           schema={buildAutoSchema({

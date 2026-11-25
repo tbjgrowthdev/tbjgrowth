@@ -43,12 +43,21 @@ comments):
 
 ## How a user gets a role
 
-- **Bootstrap**: `lib/auth.ts`'s `authorize()` checks `prisma.user.count()`
-  on every login attempt. If it's `0`, the very first successful login
-  creates that user as `SUPER_ADMIN` on the spot — there is no other way to
-  grant that role, since there's no existing admin yet to grant it. Every
-  login after that goes through the standard password (+ optional TOTP)
-  check against an existing `User` row.
+- **Bootstrap**: someone with database credentials runs
+  `npm run admin:create -- you@example.com` (`scripts/create-super-admin.mjs`).
+  It connects with `DIRECT_URL` (or `DATABASE_URL`) and creates a
+  `SUPER_ADMIN` with a one-time random password, or uses
+  `SUPER_ADMIN_PASSWORD` if it's set (12+ characters). Add `--promote` to
+  make an existing account `SUPER_ADMIN` without changing its password. Use
+  it on a new database, or after a reset, restore or move to a new Neon
+  account leaves no usable admin. The script prints the database host first;
+  check it's the right one.
+- **Login never creates accounts.** `lib/auth.ts`'s `authorize()` only checks
+  the password (+ optional TOTP) against an existing `User` row. It used to
+  make the first login on an empty `User` table a `SUPER_ADMIN`, which meant
+  that after any reset or restore, whoever reached the public `/login` page
+  first got the top role (and two simultaneous first logins could both get
+  it). That was removed.
 - **Afterwards**: only through **Admin → Team** (`app/(admin)/admin/admins`),
   backed by `app/(admin)/actions/admins.ts`'s `createAdmin`/`updateAdminRole`.
   Both require `USER_MANAGEMENT` and are further restricted by

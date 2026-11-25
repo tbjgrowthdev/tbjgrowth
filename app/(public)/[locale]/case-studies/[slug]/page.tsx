@@ -7,7 +7,8 @@ import { ArrowLeft, Building2, Briefcase, TrendingUp, Globe, ArrowUpRight } from
 import { isValidImageSrc } from "@/lib/utils";
 import { cloudinaryUrl } from "@/lib/cloudinary-url";
 import ShareButton from "@/components/Blog/ShareButton";
-import JsonLd from "@/components/JsonLd";
+import JsonLd, { StoredJsonLd } from "@/components/JsonLd";
+import { parseStoredSchema } from "@/lib/json-ld";
 import { breadcrumbSchema } from "@/lib/schema";
 import { buildAutoSchema } from "@/lib/schema-engine";
 import { resolveSocialMeta, buildRobotsMeta } from "@/lib/seo-meta";
@@ -114,10 +115,11 @@ export default async function CaseStudyPage({ params }: { params: Promise<{ slug
     { name: study.title, path: withLocalePrefix(locale.prefix, `/case-studies/${study.slug}`) },
   ]);
 
+  const customSchema = parseStoredSchema(study.schemaJson);
   return (
     <main className="min-h-screen bg-background pt-24 pb-20">
-      {study.schemaJson ? (
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: study.schemaJson }} />
+      {customSchema ? (
+        <StoredJsonLd schema={customSchema} />
       ) : (
         <JsonLd
           schema={buildAutoSchema({

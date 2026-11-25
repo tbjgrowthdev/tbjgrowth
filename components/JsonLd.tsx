@@ -1,3 +1,5 @@
+import { serializeJsonLd, type JsonLdValue } from "@/lib/json-ld";
+
 type SchemaObject = Record<string, unknown>;
 
 /**
@@ -30,10 +32,25 @@ export default function JsonLd({
 
   if (!payload) return null;
 
+  return <JsonLdScript value={payload} />;
+}
+
+/**
+ * Renders an admin's stored schema override exactly as they shaped it (a list
+ * stays a list), after lib/json-ld's parseStoredSchema has parsed it. The
+ * stored text itself is never written into the page.
+ */
+export function StoredJsonLd({ schema }: { schema: JsonLdValue | null }) {
+  if (!schema) return null;
+  return <JsonLdScript value={schema} />;
+}
+
+function JsonLdScript({ value }: { value: unknown }) {
   return (
     <script
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(payload) }}
+      // serializeJsonLd escapes "<", so no value can close this <script> tag.
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(value) }}
     />
   );
 }

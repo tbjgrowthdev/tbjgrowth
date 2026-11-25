@@ -1,10 +1,11 @@
 import React from 'react';
+import { serializeJsonLd } from '@/lib/json-ld';
 
 type SchemaType = 'Organization' | 'LocalBusiness' | 'Article' | 'FAQPage' | 'Service';
 
 interface SchemaRendererProps {
   type: SchemaType;
-  data: any;
+  data: Record<string, unknown>;
 }
 
 export default function SchemaRenderer({ type, data }: SchemaRendererProps) {
@@ -29,7 +30,7 @@ export default function SchemaRenderer({ type, data }: SchemaRendererProps) {
   return (
     <script
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }}
     />
   );
 }
