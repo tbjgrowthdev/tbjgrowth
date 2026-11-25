@@ -1,14 +1,19 @@
 name: Checks
 
-# Runs on every pull request and every push to main (main auto-deploys to
-# Cloudflare via Workers Builds, so this is the last gate before production).
+# Runs on every pull request and every push to main and app (main
+# auto-deploys to Cloudflare via Workers Builds; app is the branch production
+# work lands on first). Make it a required gate: protect both branches in
+# GitHub (Settings -> Branches) with "Require status checks: checks".
 #
 # One job, one install. Every check after the install runs even if an earlier
 # check failed, so a single run shows all failures at once.
 on:
   push:
-    branches: [main]
+    branches: [main, app]
   pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: checks-${{ github.ref }}
@@ -90,6 +95,13 @@ jobs:
       - name: Tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm test
+
+      # Known vulnerabilities in production dependencies (high or critical)
+      # fail the run. Fix by upgrading, or with a pnpm "overrides" entry in
+      # package.json for a transitive package.
+      - name: Dependency audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm audit --prod --audit-level=high
 
       # No database here on purpose: nothing may query the database at build
       # time (admin pages are force-dynamic; see app/(admin)/layout.tsx). A
