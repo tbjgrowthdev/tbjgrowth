@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { exchangeCodeForTokens, fetchGoogleUserEmail } from "@/lib/google-oauth";
+import { encryptToken } from "@/lib/google-token-crypto";
 import { requirePermission, AuthError } from "@/lib/auth-guard";
 import prisma from "@/lib/prisma";
 
@@ -43,8 +44,8 @@ export async function GET(req: NextRequest) {
 
     const existing = await prisma.googleIntegration.findFirst();
     const data = {
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token,
+      accessToken: encryptToken(tokens.access_token),
+      refreshToken: encryptToken(tokens.refresh_token),
       expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
       scope: tokens.scope,
       connectedEmail: email,
@@ -60,7 +61,7 @@ export async function GET(req: NextRequest) {
     response.cookies.delete("google_oauth_state");
     return response;
   } catch (err) {
-    console.error("Google OAuth callback failed:", err);
+    console.error("Google OAuth callback failed:", err instanceof Error ? err.message : err);
     return NextResponse.redirect(new URL("/admin/seo?google_error=exchange_failed", req.url));
   }
 }

@@ -1,4 +1,4 @@
-import { getGoogleIntegration } from "@/lib/google-oauth";
+import { getGoogleIntegrationSummary as getGoogleIntegration } from "@/lib/google-oauth";
 import { PROVIDER_KEY_ENV, PROVIDER_LABEL, resolveAiConfig } from "@/lib/content-pipeline/providers/config";
 import { resolveAiApiKey } from "@/lib/content-pipeline/providers/keys";
 import type { IntegrationStatusView } from "./types";

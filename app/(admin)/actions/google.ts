@@ -2,16 +2,17 @@
 
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
-import { getGoogleIntegration as getGoogleIntegrationInternal } from "@/lib/google-oauth";
+import { getGoogleIntegrationSummary, revokeGoogleToken } from "@/lib/google-oauth";
 import { requirePermission, requireSession, AuthError } from "@/lib/auth-guard";
 import { logAudit } from "@/lib/audit-log";
 
-// Re-exported from a "use server" module, this would otherwise be directly
-// callable by the client with no guard at all — wrap it instead of
-// re-exporting the lib function raw.
+// Callable from the browser like every Server Action, so it returns only the
+// summary (email, property, site). It used to return the whole row, which
+// put the Google access and refresh tokens in the /admin/seo page payload and
+// let any signed-in staff account read them.
 export async function getGoogleIntegration() {
   await requireSession();
-  return getGoogleIntegrationInternal();
+  return getGoogleIntegrationSummary();
 }
 
 export async function disconnectGoogle() {
@@ -19,6 +20,9 @@ export async function disconnectGoogle() {
     await requirePermission("INTEGRATION_MANAGEMENT");
     const integration = await prisma.googleIntegration.findFirst();
     if (integration) {
+      // Revoke at Google too, so a copy of the token taken earlier stops
+      // working. Revoking the refresh token also revokes its access tokens.
+      await revokeGoogleToken(integration.refreshToken);
       await prisma.googleIntegration.delete({ where: { id: integration.id } });
       await logAudit({
         action: "delete",
