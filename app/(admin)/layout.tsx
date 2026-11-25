@@ -11,6 +11,8 @@ import { NavItem, SidebarCollapseButton, TopSearch } from "@/components/Admin/Ad
 import { Toaster } from "@/components/Admin/Toast";
 import NativeAppBridge from "@/components/Admin/NativeAppBridge";
 import { LOCK_INIT_SCRIPT } from "@/lib/native-lock";
+import { getCspNonce } from "@/lib/csp-nonce";
+import { ADMIN_THEME_STORAGE_KEY, themeInitScript } from "@/lib/theme-init";
 import { isValidImageSrc } from "@/lib/utils";
 import { hasPermission } from "@/lib/permissions";
 import "../admin.css";
@@ -47,6 +49,7 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const nonce = await getCspNonce();
   const currentAdmin = await getCurrentAdmin();
   const userName = currentAdmin?.name || "Admin";
   const userImage = currentAdmin?.image;
@@ -157,9 +160,12 @@ export default async function AdminLayout({
 
   return (
     <AdminSidebarProvider>
-    <script dangerouslySetInnerHTML={{ __html: SIDEBAR_INIT }} />
+    {/* nonce: these run under the strict CSP (lib/csp.ts). The theme script
+        stands in for next-themes' own, which that policy blocks. */}
+    <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeInitScript(ADMIN_THEME_STORAGE_KEY) }} />
+    <script nonce={nonce} dangerouslySetInnerHTML={{ __html: SIDEBAR_INIT }} />
     {/* TBJ Admin app only: hide admin pages before paint until the biometric unlock (lib/native-lock.ts). */}
-    <script dangerouslySetInnerHTML={{ __html: LOCK_INIT_SCRIPT }} />
+    <script nonce={nonce} dangerouslySetInnerHTML={{ __html: LOCK_INIT_SCRIPT }} />
     {/* `relative` makes this the containing block for anything position:absolute inside the admin (sr-only inputs,
         dropdown panels, ...). Without it such elements resolve against the page itself, escape this overflow-hidden clip
         and stretch the document, which shows up as an extra scrollbar and the whole layout scrolling up with a blank

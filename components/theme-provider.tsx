@@ -15,8 +15,8 @@ import type { ThemeProviderProps } from "next-themes";
 // same follow-the-OS default as staff, without sharing the staff choice.
 const STAFF_PREFIXES = ["/admin", "/login"];
 const PORTAL_PREFIX = "/portal";
-export const ADMIN_THEME_STORAGE_KEY = "tbj-admin-theme";
-export const PORTAL_THEME_STORAGE_KEY = "tbj-portal-theme";
+import { ADMIN_THEME_STORAGE_KEY, PORTAL_THEME_STORAGE_KEY } from "@/lib/theme-init";
+export { ADMIN_THEME_STORAGE_KEY, PORTAL_THEME_STORAGE_KEY };
 
 const under = (pathname: string, p: string) => pathname === p || pathname.startsWith(`${p}/`);
 

@@ -1,41 +1,12 @@
 import type { NextConfig } from "next";
 import path from "path";
 import { ALLOWED_IMAGE_HOSTS } from "./lib/image-hosts";
+import { buildPublicCsp } from "./lib/csp";
 
-// Next.js's own hydration bootstrap and framer-motion's inline style
-// attributes both need 'unsafe-inline' for script-src/style-src — this app
-// has no nonce plumbing (would mean threading a per-request nonce through
-// middleware.ts, which is already doing a lot of locale/redirect/auth logic
-// in the one Edge function Cloudflare allows — see its own comments). The
-// directives that actually stop the attacks in scope here (data
-// exfiltration via connect-src, clickjacking via frame-ancestors, base tag
-// hijacking) don't depend on script-src being strict, so this is the
-// standard real-world shape for a Next.js app without nonce infrastructure,
-// not a weakened placeholder.
-//
-// 'unsafe-eval' is added to script-src in development ONLY: React's dev
-// mode uses eval() for debugging features (reconstructing call stacks
-// across the RSC boundary) and errors loudly without it — the error
-// literally says "React will never use eval() in production mode," so
-// production stays without it.
-const isDev = process.env.NODE_ENV !== "production";
-const CSP = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
-  "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: ${ALLOWED_IMAGE_HOSTS.map((host) => `https://${host}`).join(" ")}`,
-  "font-src 'self' data:",
-  "connect-src 'self'",
-  "frame-src 'none'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-  "upgrade-insecure-requests",
-].join("; ");
-
+// Content-Security-Policy: see lib/csp.ts. The public policy is set here for
+// every path except /admin, /login and /portal, which middleware.ts gives a
+// strict per-request nonce policy instead.
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: CSP },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -44,6 +15,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // No "X-Powered-By: Next.js" on responses.
+  poweredByHeader: false,
   turbopack: {
     root: path.join(__dirname),
   },
@@ -72,6 +45,11 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: securityHeaders,
+      },
+      {
+        // Everything except /admin, /login, /portal (and below).
+        source: "/:path((?!(?:admin|login|portal)(?:/|$)).*)",
+        headers: [{ key: "Content-Security-Policy", value: buildPublicCsp() }],
       },
     ];
   },

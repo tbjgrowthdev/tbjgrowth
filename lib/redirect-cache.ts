@@ -1,3 +1,5 @@
+import { INTERNAL_KEY_HEADER, internalRequestKey } from "@/lib/internal-request-key";
+
 type RedirectEntry = { destination: string | null; statusCode: number };
 
 let cache: { map: Map<string, RedirectEntry>; expiresAt: number } | null = null;
@@ -19,7 +21,9 @@ export async function getRedirectMap(requestUrl: string): Promise<Map<string, Re
   }
 
   try {
-    const res = await fetch(new URL("/api/internal/redirects", requestUrl));
+    const res = await fetch(new URL("/api/internal/redirects", requestUrl), {
+      headers: { [INTERNAL_KEY_HEADER]: await internalRequestKey() },
+    });
     if (!res.ok) throw new Error(`redirects fetch failed: ${res.status}`);
     const redirects: { source: string; destination: string | null; statusCode: number }[] = await res.json();
     const map = new Map(redirects.map((r) => [r.source, { destination: r.destination, statusCode: r.statusCode }]));

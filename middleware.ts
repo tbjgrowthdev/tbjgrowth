@@ -5,6 +5,32 @@ import { isKnownLocalePrefix } from "@/lib/i18n";
 import { getNextAuthSecret } from "@/lib/env";
 import { clientAppRedirect, decideGate, isLocaleExempt, isPortalPath } from "@/lib/route-gate";
 import { CLIENT_SESSION_COOKIE, verifyClientSession } from "@/lib/portal/session-cookie";
+import { buildPublicCsp, buildStrictCsp, generateNonce, strictCspMode, usesStrictCsp } from "@/lib/csp";
+
+/**
+ * NextResponse.next() for /admin, /login and /portal, carrying a fresh CSP
+ * nonce (lib/csp.ts). The nonce goes on the request too: Next.js reads it from
+ * the request's CSP header for its own scripts, and our layouts read x-nonce.
+ */
+function nextWithStrictCsp(req: Request): NextResponse {
+  const mode = strictCspMode();
+  if (mode === "off") {
+    const res = NextResponse.next();
+    res.headers.set("Content-Security-Policy", buildPublicCsp());
+    return res;
+  }
+  const nonce = generateNonce();
+  const strict = buildStrictCsp(nonce);
+  const headerName = mode === "enforce" ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only";
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set(headerName, strict);
+  const res = NextResponse.next({ request: { headers: requestHeaders } });
+  res.headers.set(headerName, strict);
+  // Report-only still needs an enforced policy: the public one.
+  if (mode === "report-only") res.headers.set("Content-Security-Policy", buildPublicCsp());
+  return res;
+}
 
 /** Splits a known locale prefix ("en-bd", "bn-bd", "en-ae", "ar-ae") off the front of a path, if present. */
 function stripLocalePrefix(pathname: string): { prefix: string | null; rest: string } {
@@ -30,7 +56,7 @@ export default withAuth(
       const hasClientSession = (await verifyClientSession(req.cookies.get(CLIENT_SESSION_COOKIE)?.value)) !== null;
       const decision = decideGate({ pathname, search: req.nextUrl.search, staffToken: null, hasClientSession });
       if (decision.kind === "redirect") return NextResponse.redirect(new URL(decision.to, req.url));
-      return NextResponse.next();
+      return usesStrictCsp(pathname) ? nextWithStrictCsp(req) : NextResponse.next();
     }
 
     // 1. DB-driven redirects apply to any path (checked before the admin auth
@@ -85,7 +111,7 @@ export default withAuth(
     //    session cookie never counts here. Rules in lib/route-gate.ts.
     const decision = decideGate({ pathname, search: req.nextUrl.search, staffToken: req.nextauth.token, hasClientSession: false });
     if (decision.kind === "redirect") return NextResponse.redirect(new URL(decision.to, req.url));
-    return NextResponse.next();
+    return usesStrictCsp(pathname) ? nextWithStrictCsp(req) : NextResponse.next();
   },
   {
     // Same helper as lib/auth.ts's authOptions, so both always agree. Passed
