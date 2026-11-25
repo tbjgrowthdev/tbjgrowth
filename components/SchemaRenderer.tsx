@@ -9,7 +9,7 @@ interface SchemaRendererProps {
 }
 
 export default function SchemaRenderer({ type, data }: SchemaRendererProps) {
-  let schema = {
+  let schema: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": type,
     ...data,
