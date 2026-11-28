@@ -191,6 +191,47 @@ Local `next start` checks (no database, so nothing touched production):
 - A sign-in attempt with the database down showed "Sign-in is temporarily unavailable…", so the brute-force check fails closed.
 - Not checked here: the Turnstile widget and the admin pages after sign-in. Both need a database, so they're on the staging list.
 
+## Staging regression (2026-11-28, Neon branch `ep-blue-pine-…`)
+
+The staging branch is an older copy (data up to about 10 Nov), not a fresh
+copy of production. Dev server (`next dev`) and a production build on
+`:3100` both ran against it. Nothing external was triggered: IndexNow and
+newsletter auto-send are off there, no post was published, no client email
+was sent.
+
+| Check | Result |
+|---|---|
+| Index migration on staging | Applied; both indexes exist |
+| `encrypt-google-tokens.mjs` dry run → `--apply` → dry run | plaintext → encrypted, read-back verified |
+| Encrypted token decrypts with the app's code | Yes. Google answered `invalid_grant`: this old copy's refresh token was already revoked at Google. Production is checked at reconnect (runbook step 5). |
+| `/admin/seo` HTML | No `accessToken`, `refreshToken`, `ya29.` or `enc:v1`; only the connected email |
+| Login with a stale session cookie (session not in this database) | Refused ("session has been revoked") |
+| 5 failed logins, Turnstile not configured | 6th: "Too many failed login attempts" |
+| 3 failed logins from one IP, Turnstile configured (test keys) | Next attempt without a token: `CAPTCHA_REQUIRED`; with a token: password is checked |
+| Admin pages (dashboard, posts, pages, cases, services, locations, FAQs, testimonials, partners, systems, settings, redirects, team, profile, SEO, integrations, clients, media, audit log) | All 200 |
+| FAQ, service, post, site settings: save | Saved ("FAQ updated", "Service updated", "Post updated", "Settings saved") |
+| Service canonical URL `javascript:alert(1)` | Refused: "canonicalUrl: Must be an http(s) URL or a path starting with /"; database unchanged |
+| Settings Facebook URL `javascript:…` | Refused; database unchanged |
+| Outbound webhook `http://169.254.169.254/…` | Refused: "URL must start with https://"; nothing saved |
+| Outbound webhook `https://127.0.0.1/hook` | Refused: "URL must point to a public host"; nothing saved |
+| Missing page | 404 page shown, path logged in `NotFoundLog` (twice in dev mode, as React runs effects twice there) |
+| Home, blog post, service page | Render; every JSON-LD block parses |
+| Client Hub login page | Renders; only next-themes' script lacks the nonce (expected) |
+
+Not tested: Google reconnect (you'll do it after deploy), Client Hub inside
+pages (would email a real sign-in code), the Android apps (they load the
+live site, so they're tested after deploy).
+
+Seen, not caused by this work: the post editor's SchemaBuilder shows a React
+hydration mismatch (it puts the current time in `dateModified`); an admin
+page with a revoked session shows an error instead of redirecting to
+`/login`.
+
+Before the dev server was restarted it was still connected to the previous
+database (probably production). Against it only page loads and 12 failed
+logins with nonexistent `probe-…@example.invalid` addresses were made;
+nothing was saved.
+
 ## Remaining risks
 
 1. **Not deployed.** Every fix above is only on `app`. Production stays
@@ -199,9 +240,8 @@ Local `next start` checks (no database, so nothing touched production):
 3. **Public-site CSP** still allows inline `<script>` elements. Escaping and
    sanitizing are the main protection there. Removing `'unsafe-inline'` would
    need nonces on every public page, which ends static/ISR caching.
-4. **Full regression on staging** (admin flows, Client Hub, Google, Android
-   apps) not yet run against a database: `.env` points at production, so no
-   runtime test here touched a database. Runbook step 1 lists the checks.
+4. **Still to test after deploy**: Google reconnect, Client Hub inside
+   pages, the Android apps (see the staging section above for what passed).
 5. **2 moderate advisories** in OpenNext's build tooling (glob, minimatch).
 6. **Outbound URL check** can't see DNS: a public hostname resolving to a
    private address isn't caught (Workers can't reach private networks).
