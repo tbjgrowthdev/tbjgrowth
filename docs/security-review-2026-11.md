@@ -1,4 +1,4 @@
-# Security review — November 2026 (updated 2026-11-25)
+# Security review — November 2026 (updated 2026-11-29)
 
 Scope: the web app (Next.js on Cloudflare Workers, Neon Postgres), admin
 portal, Client Hub, Google integration, API routes, CI, and the Android
@@ -6,44 +6,48 @@ wrapper. Branch `app`. Deploy steps: `docs/runbooks/security-rollout-2026-11.md`
 
 **Status words used below**
 
-- **Fixed (code)**: changed, tested locally, committed on `app`. Not in
-  production until `app` is merged to `main` and deployed.
+- **Fixed (code)**: changed, tested locally, committed on `app`.
+- **Live**: deployed to production and checked there (section
+  "Production verification").
 - **Verified**: checked by a test or a command whose output is quoted in this
   report.
 - **Open**: not fixed; reason given.
 
-Nothing in this report is deployed. Production (`tbjgrowthtech.com`, built
-from `main`) still runs the old code: on 2026-11-25 it sent
-`x-powered-by: Next.js` and the old CSP, and `origin/main:lib/auth.ts` still
-contains the `userCount === 0` bootstrap.
+**Deployed 2026-11-29.** `app` was merged into `main` (fast-forward);
+production runs `78ee10d` (`5d838fb` plus the #21 fix). The production database has every migration
+(`prisma migrate status`: "Database schema is up to date!"). Before the
+deploy (2026-11-25) production sent `x-powered-by: Next.js` and the old CSP,
+and `lib/auth.ts` contained the `userCount === 0` bootstrap.
 
 ## Summary
 
 | # | Finding | Severity | Before | After | Commit |
 |---|---|---|---|---|---|
-| 1 | JSON-LD stored XSS | Medium (stored XSS on every public page) | Open, live | Fixed (code), verified by tests | `1382576`, `d6bc30c` |
-| 2 | First-login Super Admin bootstrap | Medium | Open, live | Fixed (code), verified | `1382576` |
-| 3 | Next.js 16.2.12 RCE advisories (Image Optimization, `use cache`, `next/og`), Server Actions DoS | **Critical** (new) | Open, live | Fixed (code): Next 16.4.6 | `4405831` |
-| 4 | Google access/refresh tokens sent to the browser (`/admin/seo` payload) and returned by a Server Action to any staff role | **High** (new) | Open, live | Fixed (code) | `b30d206` |
-| 5 | Google tokens stored in plaintext | Medium | Open | Fixed (code) + migration script; rotation pending | `b30d206` |
-| 6 | prosemirror-view paste XSS (admin editor), other high transitive advisories | High (new) | 6 critical / 30 high (prod deps) | 0 critical / 0 high (prod deps) | `4405831` |
-| 7 | Admin login: per-email lockout abusable, no per-IP limit, fail-open on DB error | Medium | Open | Fixed (code) | `d707daa` |
-| 8 | Public 404 logger: unvalidated input, unlimited writes | Medium | Open | Fixed (code) | `86576b6` |
-| 9 | `data: any` Server Actions (mass assignment, no URL/JSON/length checks) | Medium | Open | Fixed (code) | `bde8504` |
-| 10 | CSP relies on `'unsafe-inline'` everywhere | Medium | Open | Admin/login/portal: nonce CSP. Public: partly (see Remaining risks) | `c90049a` |
-| 11 | `X-Powered-By` header | Low | Open, live | Fixed (code) | `c90049a` |
-| 12 | `/api/internal/redirects` lists every redirect publicly | Low (new) | Open, live | Fixed (code) | `c90049a` |
-| 13 | Dummy redirects in production data | Low | Open, live | **Open**: needs your OK to delete production rows | — |
-| 14 | CI: checks not on `app`, no dependency audit, not a required gate | Medium | Open | Workflow fixed; branch protection needs a GitHub admin | `ab16ddf` |
-| 15 | Admin session has no inactivity/absolute expiry (JWT renews forever) | Medium | Open | Fixed (code): 7 days idle, 30 days absolute | `d707daa` |
-| 16 | Rate limiters fail open | Low | By design | Reviewed; login now fails closed | `d707daa` |
-| 17 | Outbound webhook/WordPress/CRM URLs: http and internal hosts allowed | Medium | Open | Fixed (code) | `7e8116f` |
-| 18 | Android FileProvider exposes whole shared storage root | Low | Open | Fixed (code) | `bcbfe71` |
+| 1 | JSON-LD stored XSS | Medium (stored XSS on every public page) | Open, live | **Live**, verified (tests; prod DB scan clean; 35 live JSON-LD blocks escaped) | `1382576`, `d6bc30c` |
+| 2 | First-login Super Admin bootstrap | Medium | Open, live | **Live**, verified (tests, staging) | `1382576` |
+| 3 | Next.js 16.2.12 RCE advisories (Image Optimization, `use cache`, `next/og`), Server Actions DoS | **Critical** (new) | Open, live | **Live**: Next 16.4.6 | `4405831` |
+| 4 | Google access/refresh tokens sent to the browser (`/admin/seo` payload) and returned by a Server Action to any staff role | **High** (new) | Open, live | **Live** | `b30d206` |
+| 5 | Google tokens stored in plaintext | Medium | Open | **Live**: production row encrypted 2026-11-29; rotation (reconnect) pending | `b30d206` |
+| 6 | prosemirror-view paste XSS (admin editor), other high transitive advisories | High (new) | 6 critical / 30 high (prod deps) | 0 critical / 0 high (prod deps), re-checked 2026-11-29 | `4405831`, `5d838fb` |
+| 7 | Admin login: per-email lockout abusable, no per-IP limit, fail-open on DB error | Medium | Open | **Live**; Turnstile keys set in the Worker; live Turnstile test pending | `d707daa` |
+| 8 | Public 404 logger: unvalidated input, unlimited writes | Medium | Open | **Live**, verified (a test 404 was logged once) | `86576b6` |
+| 9 | `data: any` Server Actions (mass assignment, no URL/JSON/length checks) | Medium | Open | **Live** (staging regression passed) | `bde8504` |
+| 10 | CSP relies on `'unsafe-inline'` everywhere | Medium | Open | **Live**: admin/login/portal nonce CSP, no CSP errors in admin. Public: partly (see Remaining risks) | `c90049a` |
+| 11 | `X-Powered-By` header | Low | Open, live | **Live**, verified (no header) | `c90049a` |
+| 12 | `/api/internal/redirects` lists every redirect publicly | Low (new) | Open, live | **Live**, verified (404 without the key) | `c90049a` |
+| 13 | Dummy redirects in production data | Low | Open, live | **Fixed**: both deleted in production (Admin → Redirects, audit-logged) | — |
+| 14 | CI: checks not on `app`, no dependency audit, not a required gate | Medium | Open | **Live**: green on `app`/`main`; branch protection on `main` still needs a GitHub admin | `ab16ddf`, `5d838fb` |
+| 15 | Admin session has no inactivity/absolute expiry (JWT renews forever) | Medium | Open | **Live** | `d707daa` |
+| 16 | Rate limiters fail open | Low | By design | Reviewed; login fails closed | `d707daa` |
+| 17 | Outbound webhook/WordPress/CRM URLs: http and internal hosts allowed | Medium | Open | **Live** | `7e8116f` |
+| 18 | Android FileProvider exposes whole shared storage root | Low | Open | Fixed (code); app rebuild + device check pending | `bcbfe71` |
 | 19 | Android release build not minified | Info | Open | Open (by choice, see below) | — |
-| 20 | Lockout email sent to any typed address | Low (new) | Open | Fixed (code) | `d707daa` |
+| 20 | Lockout email sent to any typed address | Low (new) | Open | **Live** | `d707daa` |
+| 21 | DB redirects never applied on Cloudflare: the middleware's self-fetch to its own domain fails with 522 | Medium (new, SEO/functional) | Open, live (pre-existing) | **Live** (lookup succeeds in Worker logs) | `78ee10d` |
 
-No known Critical or High finding is open **in the code on `app`**. Until it
-is deployed, #1, #2, #3, #4 and #6 remain exploitable in production.
+No known Critical or High finding is open, in the code or in production.
+Production checks for each item are in "Production verification
+(2026-11-29)" below.
 
 ## Details
 
@@ -84,8 +88,12 @@ is deployed, #1, #2, #3, #4 and #6 remain exploitable in production.
   and re-saved encrypted on use; disconnect revokes at Google; errors log
   HTTP status only. Migration: `scripts/encrypt-google-tokens.mjs` (dry run,
   `--apply`, `--decrypt` rollback, row lock, read-back check, no token output).
-- **Rotation**: required after deploy because the refresh token was exposed
-  (runbook step 5). Not done yet: needs the production deploy first.
+- **Migration (2026-11-29)**: `encrypt-google-tokens.mjs --apply` on
+  production: 1 row, "encrypted and verified"; a second dry run shows
+  `accessToken encrypted, refreshToken encrypted`.
+- **Rotation**: still required because the refresh token was exposed
+  (runbook step 5.3: Disconnect → Connect Google, remove older grants at
+  myaccount.google.com). Pending, by the account owner.
 - **Evidence**: `tests/google-token-crypto.test.ts` (app and script formats
   interoperate; tampering and wrong key throw).
 
@@ -133,16 +141,35 @@ checks. Evidence: `tests/input-validation.test.ts`.
 ### 12–13. Redirects
 `/api/internal/redirects` now needs an HMAC key derived from
 `NEXTAUTH_SECRET` (`lib/internal-request-key.ts`); middleware sends it.
-Production currently exposes `/amet-sed-voluptatem → /test` and
-`/case-studies/corporis-fugiat-qui → /case-studies/khejur-gur-e-commerce`.
-Deleting them is a production data change; waiting for your OK.
+The two demo redirects (`/amet-sed-voluptatem → /test`,
+`/case-studies/corporis-fugiat-qui → /case-studies/khejur-gur-e-commerce`)
+were deleted in production; Admin → Redirects shows "No redirects configured
+yet."
+
+**#21 (found 2026-11-29).** Live Worker logs (`wrangler tail`) showed
+`Failed to load redirects: Error: redirects fetch failed: 522` on every
+lookup: a Worker that `fetch()`es its own custom domain is sent to the zone
+origin, which doesn't exist. So Admin redirects have not applied in
+production (the lookup fails and the middleware falls through). Fix:
+`lib/redirect-cache.ts` calls the Worker through the existing
+`WORKER_SELF_REFERENCE` service binding (OpenNext runs the middleware inside
+the Cloudflare request context, so the binding is available there); local
+`next dev`/`start` keep using `fetch`. Evidence:
+`tests/redirect-cache.test.ts`; full suite 543/543, `tsc`, lint and
+`next build` pass. Deployed in `78ee10d`: live Worker logs now show
+`GET https://tbjgrowthtech.com/api/internal/redirects - Ok` for each lookup
+and no "Failed to load redirects". No redirect exists in production right
+now, so a live 301 is checked the next time one is added.
 
 ### 14. CI (`.github/workflows/checks.yml`)
 Runs on push to `main` and `app` and on every PR: server-action auth check,
 lint of changed files, `tsc`, tests, **`pnpm audit --prod --audit-level=high`**
 (new), production build. `.github/dependabot.yml` added. Making it a required
 gate needs GitHub branch protection (repo admin; runbook step 7).
-Not verified on GitHub yet: nothing has been pushed.
+Verified on GitHub: the `checks` run is green on `5d838fb` (`app` and `main`).
+Cloudflare Workers Builds needed `"packageManager": "pnpm@11.18.0"`
+(`5d838fb`): its default pnpm 9 ignores the `pnpm-workspace.yaml` overrides
+and stopped with `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`.
 
 ### 15–16. Sessions and rate limiters
 - `AdminSession` now expires after 7 days without activity and 30 days after
@@ -232,16 +259,48 @@ database (probably production). Against it only page loads and 12 failed
 logins with nonexistent `probe-…@example.invalid` addresses were made;
 nothing was saved.
 
+## Production verification (2026-11-29)
+
+Read-only unless stated. The database host was checked to be the production
+one (`ep-crimson-credit-…`) before each database step.
+
+| Check | Result |
+|---|---|
+| `main` | `78ee10d` |
+| Redirect lookup (#21) after deploy, `wrangler tail` | self-call to `/api/internal/redirects` Ok, no 522 |
+| `prisma migrate status` | 20 migrations, "Database schema is up to date!" |
+| `/`, `/blog`, `/case-studies`, `/services`, `/contact`, `/en-bd`, `/portal/login` | 200 |
+| `/admin` signed out | 307 → `/login?from=%2Fadmin` |
+| `x-powered-by` | absent |
+| `/login` CSP | `'nonce-…' 'strict-dynamic'`, `script-src-attr 'none'`, `challenges.cloudflare.com` allowed (Turnstile) |
+| Public CSP | `script-src-attr 'none'` |
+| `/api/internal/redirects` without key | 404 |
+| Admin (signed in): dashboard, posts, SEO, redirects, settings | load; no CSP errors in the console |
+| Stored-XSS scan of the production DB (READ ONLY transaction, 660 text/JSON columns, values never printed) | 0 matches for `<script`, `</script`, `javascript:`, inline handlers, `<iframe`, `<!--`; 9 `schemaJson` rows (Post 2, CaseStudy 7), all valid JSON |
+| Live JSON-LD: 13 pages (home, listings, 7 case studies, 2 posts), 35 blocks | all parse as JSON, no raw `<` |
+| 404 logger: request to `/security-check-404-nov29` | one `NotFoundLog` row, count 1 |
+| Google tokens | encrypted (`--apply`, then dry run) |
+| Demo redirects | deleted (write, approved by the owner) |
+| `pnpm audit --prod` | 0 critical, 0 high, 2 moderate (glob, minimatch; OpenNext build tooling) |
+
+Not checked in production yet: Turnstile after 3 failed logins (needs the
+owner's password), Google reconnect, Client Hub signed in, Android apps.
+
 ## Remaining risks
 
-1. **Not deployed.** Every fix above is only on `app`. Production stays
-   exposed to #1–#4 and #6 until the rollout runbook is done.
-2. **Google refresh token** must be rotated after deploy (runbook step 5).
+1. **#21**: deployed and the lookup succeeds; the first real redirect added
+   in Admin should be opened once to confirm the 301.
+2. **Google refresh token** is encrypted but must still be rotated
+   (Disconnect → Connect, runbook step 5.3). If the local
+   `INTEGRATION_ENCRYPTION_KEY` used for `--apply` differs from the Worker's,
+   Google features fail until that reconnect, which re-saves the tokens with
+   the Worker's key; disconnect still works (a failed revoke is logged and the
+   row is deleted).
 3. **Public-site CSP** still allows inline `<script>` elements. Escaping and
    sanitizing are the main protection there. Removing `'unsafe-inline'` would
    need nonces on every public page, which ends static/ISR caching.
-4. **Still to test after deploy**: Google reconnect, Client Hub inside
-   pages, the Android apps (see the staging section above for what passed).
+4. **Still to test in production**: Turnstile, Google reconnect, Client Hub
+   inside pages, the Android apps.
 5. **2 moderate advisories** in OpenNext's build tooling (glob, minimatch).
 6. **Outbound URL check** can't see DNS: a public hostname resolving to a
    private address isn't caught (Workers can't reach private networks).
@@ -251,3 +310,5 @@ nothing was saved.
    with the production database password on lines without a variable name,
    plus commented-out keys. Clean it up; rotate anything that was ever pasted
    elsewhere.
+9. **Branch protection / Dependabot alerts** are not on yet (GitHub admin):
+   until then a direct push to `main` deploys without the checks.
