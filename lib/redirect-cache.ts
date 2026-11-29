@@ -1,4 +1,24 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { INTERNAL_KEY_HEADER, internalRequestKey } from "@/lib/internal-request-key";
+
+type Fetcher = (input: URL | string, init?: RequestInit) => Promise<Response>;
+
+// On Cloudflare a Worker that fetch()es its own custom domain does not reach
+// itself: the request goes to the zone origin, which doesn't exist, and fails
+// with 522. So every DB redirect was silently skipped in production. The
+// WORKER_SELF_REFERENCE service binding (wrangler.jsonc) calls this Worker
+// directly. `next dev` / `next start` have no Cloudflare context and use the
+// global fetch, which reaches the local server fine.
+function selfFetch(): Fetcher {
+  try {
+    const binding = (getCloudflareContext().env as unknown as { WORKER_SELF_REFERENCE?: { fetch: Fetcher } })
+      .WORKER_SELF_REFERENCE;
+    if (binding) return (input, init) => binding.fetch(input, init);
+  } catch {
+    // No Cloudflare context.
+  }
+  return (input, init) => fetch(input, init);
+}
 
 type RedirectEntry = { destination: string | null; statusCode: number };
 
@@ -15,13 +35,13 @@ const FAILURE_TTL_MS = 60_000;
 // middleware and Node both support, so this calls the Route Handler at
 // /api/internal/redirects (a normal Node function) instead of querying
 // Prisma in-process.
-export async function getRedirectMap(requestUrl: string): Promise<Map<string, RedirectEntry>> {
+export async function getRedirectMap(requestUrl: string, fetcher: Fetcher = selfFetch()): Promise<Map<string, RedirectEntry>> {
   if (cache && cache.expiresAt > Date.now()) {
     return cache.map;
   }
 
   try {
-    const res = await fetch(new URL("/api/internal/redirects", requestUrl), {
+    const res = await fetcher(new URL("/api/internal/redirects", requestUrl).toString(), {
       headers: { [INTERNAL_KEY_HEADER]: await internalRequestKey() },
     });
     if (!res.ok) throw new Error(`redirects fetch failed: ${res.status}`);
