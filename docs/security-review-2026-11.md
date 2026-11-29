@@ -27,7 +27,7 @@ and `lib/auth.ts` contained the `userCount === 0` bootstrap.
 | 2 | First-login Super Admin bootstrap | Medium | Open, live | **Live**, verified (tests, staging) | `1382576` |
 | 3 | Next.js 16.2.12 RCE advisories (Image Optimization, `use cache`, `next/og`), Server Actions DoS | **Critical** (new) | Open, live | **Live**: Next 16.4.6 | `4405831` |
 | 4 | Google access/refresh tokens sent to the browser (`/admin/seo` payload) and returned by a Server Action to any staff role | **High** (new) | Open, live | **Live** | `b30d206` |
-| 5 | Google tokens stored in plaintext | Medium | Open | **Live**: production row encrypted 2026-11-29; rotation (reconnect) pending | `b30d206` |
+| 5 | Google tokens stored in plaintext | Medium | Open | **Live**: encrypted, and rotated 2026-11-29 (Disconnect → Connect) | `b30d206` |
 | 6 | prosemirror-view paste XSS (admin editor), other high transitive advisories | High (new) | 6 critical / 30 high (prod deps) | 0 critical / 0 high (prod deps), re-checked 2026-11-29 | `4405831`, `5d838fb` |
 | 7 | Admin login: per-email lockout abusable, no per-IP limit, fail-open on DB error | Medium | Open | **Live**; Turnstile keys set in the Worker; live Turnstile test pending | `d707daa` |
 | 8 | Public 404 logger: unvalidated input, unlimited writes | Medium | Open | **Live**, verified (a test 404 was logged once) | `86576b6` |
@@ -91,9 +91,14 @@ Production checks for each item are in "Production verification
 - **Migration (2026-11-29)**: `encrypt-google-tokens.mjs --apply` on
   production: 1 row, "encrypted and verified"; a second dry run shows
   `accessToken encrypted, refreshToken encrypted`.
-- **Rotation**: still required because the refresh token was exposed
-  (runbook step 5.3: Disconnect → Connect Google, remove older grants at
-  myaccount.google.com). Pending, by the account owner.
+- **Rotation (2026-11-29)**: the owner disconnected (revokes the old token at
+  Google) and connected again. The dry run shows a new row
+  (`cmx1q3xti…`) with `accessToken encrypted, refreshToken encrypted`, so the
+  new tokens were written by the Worker with its key. `/admin/seo` loads
+  Search Console data (9 clicks, avg. position 17.8, last 30 days) and the
+  Worker log shows no errors. GA4 shows 0 sessions: the API call succeeds, but
+  the site has no GA4 tag (no `gtag`/`googletagmanager` in the code or the
+  home page HTML), so GA4 has nothing to report. Not a security issue.
 - **Evidence**: `tests/google-token-crypto.test.ts` (app and script formats
   interoperate; tampering and wrong key throw).
 
@@ -279,27 +284,24 @@ one (`ep-crimson-credit-…`) before each database step.
 | Stored-XSS scan of the production DB (READ ONLY transaction, 660 text/JSON columns, values never printed) | 0 matches for `<script`, `</script`, `javascript:`, inline handlers, `<iframe`, `<!--`; 9 `schemaJson` rows (Post 2, CaseStudy 7), all valid JSON |
 | Live JSON-LD: 13 pages (home, listings, 7 case studies, 2 posts), 35 blocks | all parse as JSON, no raw `<` |
 | 404 logger: request to `/security-check-404-nov29` | one `NotFoundLog` row, count 1 |
-| Google tokens | encrypted (`--apply`, then dry run) |
+| Google tokens | encrypted (`--apply`, then dry run); rotated by reconnect, new row encrypted; Search Console data loads |
 | Demo redirects | deleted (write, approved by the owner) |
 | `pnpm audit --prod` | 0 critical, 0 high, 2 moderate (glob, minimatch; OpenNext build tooling) |
 
 Not checked in production yet: Turnstile after 3 failed logins (needs the
-owner's password), Google reconnect, Client Hub signed in, Android apps.
+owner's password), Client Hub signed in, Android apps.
 
 ## Remaining risks
 
 1. **#21**: deployed and the lookup succeeds; the first real redirect added
    in Admin should be opened once to confirm the 301.
-2. **Google refresh token** is encrypted but must still be rotated
-   (Disconnect → Connect, runbook step 5.3). If the local
-   `INTEGRATION_ENCRYPTION_KEY` used for `--apply` differs from the Worker's,
-   Google features fail until that reconnect, which re-saves the tokens with
-   the Worker's key; disconnect still works (a failed revoke is logged and the
-   row is deleted).
+2. **Google**: tokens encrypted and rotated. Check
+   <https://myaccount.google.com/permissions> once for older grants of this
+   app. GA4 reports 0 because no GA4 tag is installed on the site.
 3. **Public-site CSP** still allows inline `<script>` elements. Escaping and
    sanitizing are the main protection there. Removing `'unsafe-inline'` would
    need nonces on every public page, which ends static/ISR caching.
-4. **Still to test in production**: Turnstile, Google reconnect, Client Hub
+4. **Still to test in production**: Turnstile, Client Hub
    inside pages, the Android apps.
 5. **2 moderate advisories** in OpenNext's build tooling (glob, minimatch).
 6. **Outbound URL check** can't see DNS: a public hostname resolving to a
