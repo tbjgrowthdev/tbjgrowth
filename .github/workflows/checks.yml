@@ -38,7 +38,7 @@ jobs:
       # pnpm-workspace.yaml uses `allowBuilds`, which needs pnpm 11.
       # Version comes from package.json "packageManager", the same field
       # Cloudflare Workers Builds reads, so CI and the deploy use one pnpm.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
       # Node 22 latest, not .node-version (22.14.0): the test runner imports
       # .ts files directly, which needs Node 22.18+.
