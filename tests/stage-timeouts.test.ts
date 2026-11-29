@@ -12,10 +12,18 @@ afterEach(() => {
 });
 
 // A fetch that never answers on its own, only rejecting when its signal aborts — a hung provider.
+// AbortSignal.timeout() uses an unref'd timer, so with nothing else pending Node
+// may consider the event loop done before the abort fires (it does on Node 22 in
+// CI). A real network request keeps the loop alive; this ref'd timer stands in
+// for it until the abort.
 function hangingFetch(): typeof fetch {
   return ((_url: unknown, init?: RequestInit) =>
     new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+      const keepAlive = setTimeout(() => {}, 60_000);
+      init?.signal?.addEventListener("abort", () => {
+        clearTimeout(keepAlive);
+        reject(init.signal!.reason);
+      });
     })) as typeof fetch;
 }
 
