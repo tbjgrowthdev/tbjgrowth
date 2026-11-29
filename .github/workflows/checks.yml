@@ -36,9 +36,9 @@ jobs:
 
       # The repo is pnpm-only (pnpm-lock.yaml; no package-lock.json), and
       # pnpm-workspace.yaml uses `allowBuilds`, which needs pnpm 11.
+      # Version comes from package.json "packageManager", the same field
+      # Cloudflare Workers Builds reads, so CI and the deploy use one pnpm.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 11.18.0
 
       # Node 22 latest, not .node-version (22.14.0): the test runner imports
       # .ts files directly, which needs Node 22.18+.
