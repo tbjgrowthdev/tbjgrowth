@@ -273,6 +273,19 @@ export async function sendLeadReply(reply: LeadReplyEmail): Promise<ResendSendRe
   return deliverResendEmail({ type: "lead-reply", to: reply.to, replyTo: reply.replyTo, subject: reply.subject, html, text, fromName });
 }
 
+/**
+ * Emails a website-chat visitor the team replies they missed (built by
+ * lib/chatbot/email-template.ts, sent by lib/chatbot/offline-email.ts).
+ * Never throws; a missing RESEND_API_KEY is reported as skipped.
+ */
+export async function sendChatReplyEmail(params: { to: string; replyTo?: string; subject: string; html: string; text: string }): Promise<ResendSendResult> {
+  if (!process.env.RESEND_API_KEY) {
+    console.log("RESEND_API_KEY not set — can't email a chat reply to:", params.to);
+    return { success: false, skipped: true, error: "Email sending isn't configured (RESEND_API_KEY is not set)." };
+  }
+  return deliverResendEmail({ type: "chat-reply", ...params, fromName: BRAND_NAME });
+}
+
 type BookingNotification = {
   name: string;
   email: string;

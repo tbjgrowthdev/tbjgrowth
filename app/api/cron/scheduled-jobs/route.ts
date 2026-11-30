@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireCronAuth } from "@/lib/cron-auth";
 import { processDueJobs } from "@/lib/scheduled-jobs";
 import { processNewsletterCampaigns } from "@/lib/newsletter-campaigns";
+import { sendPendingChatEmails } from "@/lib/chatbot/offline-email";
 
 // Hosting-agnostic cron target: protected by CRON_SECRET rather than a
 // session (there is no browser session in a cron context). Works with
@@ -21,5 +22,13 @@ export async function GET(req: NextRequest) {
     console.error("Newsletter campaign run failed:", error);
     newsletter = { error: "failed" };
   }
-  return NextResponse.json({ processed: results.length, results, newsletter });
+  // Website chat: email team replies to visitors who left before seeing them.
+  let chatEmails: unknown;
+  try {
+    chatEmails = await sendPendingChatEmails();
+  } catch (error) {
+    console.error("Chat reply emails failed:", error);
+    chatEmails = { error: "failed" };
+  }
+  return NextResponse.json({ processed: results.length, results, newsletter, chatEmails });
 }
