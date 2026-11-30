@@ -8,7 +8,7 @@
 //   select:  scalars, nested to-one / to-many relations ({ select, where, orderBy, take })
 //            Without select, every scalar column comes back, like Prisma, so a
 //            query that forgets its select leaks staff-only columns in tests too.
-//   ops:     findMany, findFirst, findUnique, count, create, update, delete, deleteMany
+//   ops:     findMany, findFirst, findUnique, count, aggregate (_sum), create, update, delete, deleteMany
 //
 // update() honours extra non-unique filters in `where` and throws a P2025
 // error when nothing matches, like Prisma. Nested writes are not supported
@@ -214,6 +214,16 @@ export function createFakePrisma(schema: Schema, opts: { unique?: Record<string,
       },
       async count(args: Q = {}) {
         return rows().filter((r) => matches(model, r, args.where)).length;
+      },
+      // _sum only, like the app uses it: null when no row has a value.
+      async aggregate(args: Q = {}) {
+        const matched = rows().filter((r) => matches(model, r, args.where));
+        const _sum: Row = {};
+        for (const field of Object.keys(args._sum ?? {})) {
+          const values = matched.map((r) => r[field]).filter((v) => typeof v === "number");
+          _sum[field] = values.length ? values.reduce((a: number, b: number) => a + b, 0) : null;
+        }
+        return { _sum };
       },
       async create(args: Q) {
         for (const v of Object.values(args.data)) {
