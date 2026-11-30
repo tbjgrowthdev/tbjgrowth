@@ -100,15 +100,24 @@ function label(turn: ChatTurn): string {
   return "Assistant";
 }
 
+/**
+ * Continuation lines are indented, so only the transcript itself ever starts
+ * a line with a speaker label — a visitor can't type "\nTBJ team member: …"
+ * and have it read as a real team message.
+ */
+function indentContinuation(text: string): string {
+  return text.replace(/\r?\n/g, "\n    ");
+}
+
 export function buildTranscriptPrompt(history: ChatTurn[], newMessage: string): string {
   const recent = history.slice(-MAX_TRANSCRIPT_TURNS);
-  const lines = recent.map((t) => `${label(t)}: ${t.content}`);
+  const lines = recent.map((t) => `${label(t)}: ${indentContinuation(t.content)}`);
   return [
     "TRANSCRIPT (earlier messages):",
     lines.length ? lines.join("\n") : "(none)",
     "",
     "NEW VISITOR MESSAGE:",
-    newMessage,
+    `    ${indentContinuation(newMessage)}`,
   ].join("\n");
 }
 
