@@ -1,4 +1,4 @@
-import type { ChatLanguage } from "./settings";
+import type { ChatLanguage } from "./defaults";
 
 // Every visitor-facing chat string (widget, fallbacks, offline email) in the
 // three site languages. Kept here, not in the component, so the server's

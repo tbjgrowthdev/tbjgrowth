@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { saveChatbotSettings } from "@/app/(admin)/actions/chatbot";
 import { withToast } from "@/lib/admin/toast";
-import type { ResolvedChatbotSettings } from "@/lib/chatbot/settings";
-import { DEFAULT_WELCOME } from "@/lib/chatbot/settings";
+import type { ResolvedChatbotSettings } from "@/lib/chatbot/defaults";
+import { DEFAULT_WELCOME } from "@/lib/chatbot/defaults";
 
 const inputClass = "w-full px-4 py-2 border border-border rounded-lg bg-background text-foreground";
 const labelClass = "block text-sm font-medium text-muted mb-1";
