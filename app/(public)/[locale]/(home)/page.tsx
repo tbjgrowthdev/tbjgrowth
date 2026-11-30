@@ -7,7 +7,6 @@ import TBJSystems from "@/components/HomeComponents/TBJSystems";
 import Testimonials from "@/components/HomeComponents/Testimonials";
 import Faq from "@/components/HomeComponents/Faq";
 import FinalCTA from "@/components/HomeComponents/FinalCTA";
-import FloatingChatWidget from "@/components/HomeComponents/FloatingChatWidget";
 import { getPageMetadata } from "@/lib/seo-meta";
 import { getFeaturedCaseStudies } from "@/app/(admin)/actions/cases";
 import { getSiteSettings } from "@/app/(admin)/actions/settings";
@@ -44,7 +43,6 @@ export default async function Home() {
       {/* <Testimonials></Testimonials> */}
       <Faq></Faq>
       <FinalCTA></FinalCTA>
-      <FloatingChatWidget phone={settings?.phone} />
     </main>
   );
 }

@@ -4,6 +4,7 @@ import Navbar from "@/components/HomeComponents/Navbar";
 import CookieConsentBanner from "@/components/CookieConsentBanner";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
+import ChatWidget from "@/components/Chatbot/ChatWidget";
 import JsonLd from "@/components/JsonLd";
 import { getSiteSettings } from "@/app/(admin)/actions/settings";
 import { organizationSchema, webSiteSchema, localBusinessSchema } from "@/lib/schema";
@@ -62,6 +63,7 @@ export default async function PublicLayout({
       <CookieConsentBanner />
       <WebVitalsReporter />
       <ServiceWorkerRegister />
+      <ChatWidget locale={{ code: locale.code, prefix: locale.prefix, language: locale.language, dir: locale.dir }} phone={settings?.phone} />
     </div>
   );
 }
