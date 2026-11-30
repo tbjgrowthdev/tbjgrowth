@@ -72,6 +72,13 @@ export const RETENTION_POLICIES: Policy[] = [
     apply: (cutoff, dryRun) => deleteOrCount(prisma.loginAttempt, { createdAt: { lt: cutoff(180) } }, dryRun),
   },
   {
+    // Website chat (lib/chatbot): visitor emails and messages, kept 90 days
+    // after the conversation's last activity. Its ChatMessages cascade.
+    table: "ChatConversation",
+    rule: "no activity for 90 days",
+    apply: (cutoff, dryRun) => deleteOrCount(prisma.chatConversation, { updatedAt: { lt: cutoff(90) } }, dryRun),
+  },
+  {
     // One row per missing path; updatedAt moves on every hit.
     table: "NotFoundLog",
     rule: "path not hit for 90 days",

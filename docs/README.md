@@ -61,6 +61,10 @@ comment next to the code it explains.
     (hero, CTA, cards, testimonials, FAQ, pricing, trust badges, lead form),
     reusable blocks with central updates, and how their output stays sanitized.
 
+18. [AI Chat Assistant](chatbot.md) — the site-wide chat: grounded AI answers,
+    "talk to our team", the admin chat inbox (take over / reply / hand back),
+    offline email replies, limits, costs and retention.
+
 ## Related, pre-existing docs (not superseded, cross-linked instead)
 
 - `docs/runbooks/ai-content-pipeline.md` — operational detail for the AI

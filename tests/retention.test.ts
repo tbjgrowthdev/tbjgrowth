@@ -31,7 +31,7 @@ function delegate(model: string) {
 
 const MODELS = [
   "slowQueryLog", "webVitalSample", "uptimeCheck", "errorLog", "emailLog", "loginAttempt", "notFoundLog",
-  "adminSession", "linkCheckRun", "seoAuditRun", "backupRun", "automationRun", "scheduledJob",
+  "adminSession", "linkCheckRun", "seoAuditRun", "backupRun", "automationRun", "scheduledJob", "chatConversation",
 ];
 const fakePrisma = Object.fromEntries(MODELS.map((m) => [m, delegate(m)]));
 mock.module("@/lib/prisma", { namedExports: { prisma: fakePrisma }, defaultExport: fakePrisma });
@@ -61,6 +61,8 @@ test("each table gets its agreed cutoff", async () => {
   assert.deepEqual(whereOf("notFoundLog"), { updatedAt: { lt: daysBefore(90) } });
   assert.deepEqual(whereOf("backupRun"), { startedAt: { lt: daysBefore(365) } });
   assert.deepEqual(whereOf("adminSession"), { OR: [{ revokedAt: { lt: daysBefore(30) } }, { lastSeenAt: { lt: daysBefore(60) } }] });
+  // Website chats: 90 days after the last activity (messages cascade).
+  assert.deepEqual(whereOf("chatConversation"), { updatedAt: { lt: daysBefore(90) } });
 });
 
 test("the newest uptime check, link check and SEO audit are always kept", async () => {
@@ -86,7 +88,7 @@ test("unfinished automation runs and scheduled jobs are never deleted", async ()
 test("dry run only counts, never deletes", async () => {
   const results = await runRetention({ now: NOW, dryRun: true });
   assert.equal(calls.some((c) => c.op === "deleteMany"), false);
-  assert.equal(results.length, 13);
+  assert.equal(results.length, 14);
   assert.ok(results.every((r) => "rows" in r && r.rows === 3));
 });
 
@@ -94,6 +96,6 @@ test("one failing table doesn't stop the others", async () => {
   failModel = "errorLog";
   const results = await runRetention({ now: NOW });
   assert.deepEqual(results.find((r) => r.table === "ErrorLog"), { table: "ErrorLog", rule: "older than 90 days", error: "errorLog is down" });
-  assert.equal(results.filter((r) => "rows" in r).length, 12);
+  assert.equal(results.filter((r) => "rows" in r).length, 13);
   assert.ok(calls.some((c) => c.model === "scheduledJob" && c.op === "deleteMany"));
 });
