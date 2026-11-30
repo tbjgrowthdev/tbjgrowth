@@ -402,3 +402,16 @@ export const CLIENT_HUB_SCHEMA: Schema = {
   auditLog: {},
   siteSetting: {},
 };
+
+/** The AI chat assistant's tables (lib/chatbot). */
+export const CHAT_SCHEMA: Schema = {
+  chatbotSettings: {},
+  chatConversation: {
+    messages: { model: "chatMessage", kind: "many", from: "id", to: "conversationId" },
+  },
+  chatMessage: {
+    conversation: { model: "chatConversation", kind: "one", from: "conversationId", to: "id" },
+  },
+  siteSetting: {},
+  formSubmission: {},
+};
