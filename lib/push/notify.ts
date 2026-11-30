@@ -12,9 +12,9 @@ import { PUSH_MESSAGES, type PushMessage } from "@/lib/push/messages";
  * `url` overrides the default admin page the notification opens (e.g. the
  * exact post that was submitted). It must be an /admin path with no PII.
  */
-export async function notifyAdmins(event: StaffPushEvent, opts: { url?: string } = {}): Promise<void> {
+export async function notifyAdmins(event: StaffPushEvent, opts: { url?: string; userId?: string } = {}): Promise<void> {
   try {
-    const tokens = await recipientTokens(event);
+    const tokens = await recipientTokens(event, { userId: opts.userId });
     if (tokens.length === 0) return;
     const message = { ...PUSH_MESSAGES[event], ...(opts.url ? { url: opts.url } : {}) };
     const { invalidTokens } = await sendFcm(tokens, message);
@@ -31,7 +31,7 @@ export async function notifyAdmins(event: StaffPushEvent, opts: { url?: string }
  * which the Cloudflare adapter maps to waitUntil), so a visitor never waits
  * on FCM.
  */
-export function scheduleAdminPush(event: StaffPushEvent, opts: { url?: string } = {}): void {
+export function scheduleAdminPush(event: StaffPushEvent, opts: { url?: string; userId?: string } = {}): void {
   try {
     after(() => notifyAdmins(event, opts));
   } catch (error) {

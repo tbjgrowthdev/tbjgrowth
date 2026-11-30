@@ -105,8 +105,8 @@ beforeEach(() => {
 });
 
 test("eligibleEvents follows the permissions that guard each admin page", () => {
-  assert.deepEqual(eligibleEvents("SUPER_ADMIN"), ["NEW_LEAD", "NEW_BOOKING", "CONTENT_AWAITING_APPROVAL"]);
-  assert.deepEqual(eligibleEvents("ADMIN"), ["NEW_LEAD", "NEW_BOOKING", "CONTENT_AWAITING_APPROVAL"]);
+  assert.deepEqual(eligibleEvents("SUPER_ADMIN"), ["NEW_LEAD", "NEW_BOOKING", "CONTENT_AWAITING_APPROVAL", "CHAT_NEEDS_HUMAN", "CHAT_NEW_MESSAGE"]);
+  assert.deepEqual(eligibleEvents("ADMIN"), ["NEW_LEAD", "NEW_BOOKING", "CONTENT_AWAITING_APPROVAL", "CHAT_NEEDS_HUMAN", "CHAT_NEW_MESSAGE"]);
   assert.deepEqual(eligibleEvents("EDITOR"), ["NEW_BOOKING", "CONTENT_AWAITING_APPROVAL"]);
   // middleware.ts keeps SEO_MANAGER out of /admin/booking, so no booking push either.
   assert.deepEqual(eligibleEvents("SEO_MANAGER"), []);
@@ -198,4 +198,29 @@ test("a client-owned device (no staff user) never receives a staff push", async 
   addUser("a", "ADMIN");
   devices.push({ id: "d_client", userId: null as unknown as string, adminSessionId: null, token: "tok_client", lastSeenAt: ago(DAY) });
   assert.deepEqual(await recipientTokens("NEW_BOOKING"), ["tok_a"]);
+});
+
+test("chat pushes go to admins only (the chat inbox is admin-only), on by default", async () => {
+  addUser("a", "ADMIN");
+  addUser("e", "EDITOR");
+  assert.deepEqual(await recipientTokens("CHAT_NEEDS_HUMAN"), ["tok_a"]);
+  assert.equal(defaultEnabled("ADMIN", "CHAT_NEW_MESSAGE"), true);
+  assert.equal(defaultEnabled("EDITOR", "CHAT_NEEDS_HUMAN"), false);
+});
+
+test("chat push copy never carries visitor data and opens the chat inbox", async () => {
+  const { PUSH_MESSAGES } = await import("@/lib/push/messages");
+  for (const event of ["CHAT_NEEDS_HUMAN", "CHAT_NEW_MESSAGE"] as const) {
+    const m = PUSH_MESSAGES[event];
+    assert.ok(m.url.startsWith("/admin/chatbot"));
+    assert.doesNotMatch(m.title + m.body, /[{}$]|%s/);
+  }
+});
+
+test("CHAT_NEW_MESSAGE can target one admin and honours their preference", async () => {
+  addUser("a", "ADMIN");
+  addUser("b", "ADMIN");
+  assert.deepEqual(await recipientTokens("CHAT_NEW_MESSAGE", { userId: "a" }), ["tok_a"]);
+  prefs.push({ userId: "a", event: "CHAT_NEW_MESSAGE", enabled: false });
+  assert.deepEqual(await recipientTokens("CHAT_NEW_MESSAGE", { userId: "a" }), []);
 });
