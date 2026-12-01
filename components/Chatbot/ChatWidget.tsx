@@ -17,8 +17,9 @@ import ChatContactForm, { type ContactFormValues } from "./ChatContactForm";
 // an email and flags the chat for the admins, who can take it over from
 // /admin/chatbot. While the panel is open and the tab visible it polls every
 // 4 s, which is how team replies arrive. When the bot is disabled the panel
-// is just the Call / WhatsApp options. The launcher and panel always sit at
-// the bottom right, in every locale (Arabic pages included).
+// is just the Call / WhatsApp options. The panel opens as a compact popup
+// above the launcher on every screen size, and the launcher stays put at the
+// bottom right (it becomes the close button), in every locale.
 
 type UiMessage = {
   id: string;
@@ -287,7 +288,7 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
             exit={{ opacity: 0, y: 16, scale: 0.98 }}
             transition={{ duration: 0.18, ease: "easeOut" }}
             style={{ transformOrigin: "bottom right" }}
-            className="fixed z-[60] inset-0 sm:inset-auto sm:right-6 sm:bottom-24 sm:w-[384px] sm:h-[min(640px,calc(100dvh-8rem))] flex flex-col bg-background sm:rounded-2xl border border-border shadow-[0_24px_64px_-16px_rgba(0,0,0,0.5)] overflow-hidden"
+            className="fixed z-[60] right-3 left-3 bottom-[5.25rem] h-[min(540px,calc(100dvh-6.5rem))] sm:left-auto sm:right-6 sm:bottom-24 sm:w-[360px] sm:h-[min(540px,calc(100dvh-8rem))] flex flex-col bg-background rounded-2xl border border-border shadow-[0_24px_64px_-16px_rgba(0,0,0,0.5)] overflow-hidden"
           >
             {/* Header */}
             <div className="shrink-0 bg-gradient-to-br from-brand-orange-deep to-brand-orange text-white px-4 py-3.5">
@@ -456,7 +457,7 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
         whileTap={{ scale: 0.95 }}
         aria-label={open ? strings.close : strings.open}
         aria-expanded={open}
-        className={`fixed z-[60] right-5 bottom-5 sm:right-6 sm:bottom-6 items-center justify-center w-14 h-14 rounded-full bg-gradient-to-br from-brand-orange-deep to-brand-orange text-white shadow-lg shadow-black/30 hover:shadow-xl transition-shadow ${open ? "hidden sm:flex" : "flex"}`}
+        className={`fixed z-[60] right-5 bottom-5 sm:right-6 sm:bottom-6 items-center justify-center w-14 h-14 rounded-full bg-gradient-to-br from-brand-orange-deep to-brand-orange text-white shadow-lg shadow-black/30 hover:shadow-xl transition-shadow flex`}
       >
         <AnimatePresence mode="wait" initial={false}>
           <motion.span
