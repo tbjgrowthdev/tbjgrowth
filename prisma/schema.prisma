@@ -636,10 +636,44 @@ model ChatMessage {
   error           String?          @db.Text
   seenByVisitorAt DateTime?
   emailedAt       DateTime?
+  // Answer learning (docs/chatbot.md "Improving answers"): the model said it
+  // wasn't sure, the visitor's thumbs, an admin flag, and when the resulting
+  // "needs better answer" item was taught or dismissed.
+  unsure          Boolean          @default(false)
+  feedback        ChatFeedback?
+  flaggedAt       DateTime?
+  gapResolvedAt   DateTime?
+  knowledgeId     String?
   createdAt       DateTime         @default(now())
 
   @@index([conversationId, createdAt])
   @@index([role, createdAt])
+  @@index([role, gapResolvedAt, createdAt])
+}
+
+enum ChatFeedback {
+  UP
+  DOWN
+}
+
+// An admin-approved answer the chat AI retrieves for matching questions
+// (lib/chatbot/knowledge.ts) and puts first in its context. Never written
+// from visitor or model text without an admin saving it.
+model ChatKnowledge {
+  id              String    @id @default(cuid())
+  question        String    @db.Text
+  answer          String    @db.Text
+  isActive        Boolean   @default(true)
+  usedCount       Int       @default(0)
+  lastUsedAt      DateTime?
+  sourceMessageId String?
+  faqId           String?
+  createdById     String?
+  createdByName   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([isActive])
 }
 
 enum PromptCategory {
