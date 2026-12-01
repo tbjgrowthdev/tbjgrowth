@@ -75,7 +75,8 @@ export function createFakePrisma(schema: Schema, opts: { unique?: Record<string,
           if (!(v !== null && v !== undefined && (v as number) >= (n(arg) as number))) return false;
           break;
         case "contains":
-          if (typeof value !== "string" || !value.includes(arg as string)) return false;
+          if (typeof value !== "string") return false;
+          if (cond.mode === "insensitive" ? !value.toLowerCase().includes(String(arg).toLowerCase()) : !value.includes(arg as string)) return false;
           break;
         case "mode":
           break;

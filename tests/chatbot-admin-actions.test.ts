@@ -188,3 +188,107 @@ test("conversation detail returns messages, or only newer ones after an id", asy
   assert.deepEqual(newer?.messages.map((m) => m.content), ["two"]);
   assert.equal(await actions.getChatConversation("missing"), null);
 });
+
+// ---------- answer learning ----------
+
+function gapSetup() {
+  conv("a");
+  msg("a", "USER", "Do you do Shopify SEO?", 10);
+  msg("a", "ASSISTANT", "I'm not sure.", 9, { provider: "anthropic", unsure: true, feedback: null, flaggedAt: null, gapResolvedAt: null });
+  msg("a", "USER", "And Amazon?", 8);
+  msg("a", "ASSISTANT", "Maybe.", 7, { provider: "anthropic", unsure: false, feedback: "DOWN", flaggedAt: null, gapResolvedAt: null });
+  msg("a", "ASSISTANT", "Fine answer.", 6, { provider: "anthropic", unsure: false, feedback: "UP", flaggedAt: null, gapResolvedAt: null });
+  msg("a", "AGENT", "Team reply", 5, { authorName: "Asif", unsure: false, feedback: null, flaggedAt: null, gapResolvedAt: null });
+  msg("a", "ASSISTANT", "Solved one", 4, { provider: "anthropic", unsure: true, feedback: null, flaggedAt: null, gapResolvedAt: ago(1) });
+}
+
+test("answer gaps list unsure and thumbs-down AI replies with the visitor question before them", async () => {
+  gapSetup();
+  const { rows, total } = await actions.listAnswerGaps(1);
+  assert.equal(total, 2);
+  assert.deepEqual(rows.map((r) => r.reply), ["Maybe.", "I'm not sure."]);
+  assert.equal(rows[0].question, "And Amazon?");
+  assert.deepEqual(rows[0].reasons, ["down"]);
+  assert.equal(rows[1].question, "Do you do Shopify SEO?");
+  assert.deepEqual(rows[1].reasons, ["unsure"]);
+  assert.equal(await actions.countOpenAnswerGaps(), 2);
+});
+
+test("flagReply adds an AI reply to the gaps and refuses visitor or team rows", async () => {
+  gapSetup();
+  const fine = t().chatMessage.find((m) => m.content === "Fine answer.")!;
+  assert.equal((await actions.flagReply(fine.id)).success, true);
+  const { rows } = await actions.listAnswerGaps(1);
+  assert.ok(rows.some((r) => r.messageId === fine.id && r.reasons.includes("flagged")));
+  const team = t().chatMessage.find((m) => m.role === "AGENT")!;
+  const visitor = t().chatMessage.find((m) => m.role === "USER")!;
+  assert.equal((await actions.flagReply(team.id)).success, false);
+  assert.equal((await actions.flagReply(visitor.id)).success, false);
+});
+
+test("teachAnswer creates knowledge, resolves the gap and logs it", async () => {
+  gapSetup();
+  const gap = t().chatMessage.find((m) => m.content === "Maybe.")!;
+  const r = await actions.teachAnswer({ question: "Do you sell on Amazon?", answer: "Yes, we manage Amazon listings.", sourceMessageId: gap.id, alsoFaq: false });
+  assert.equal(r.success, true);
+  const k = t().chatKnowledge[0];
+  assert.equal(k.question, "Do you sell on Amazon?");
+  assert.equal(k.isActive, true);
+  assert.equal(k.createdById, "admin-1");
+  assert.equal(k.sourceMessageId, gap.id);
+  assert.ok(gap.gapResolvedAt instanceof Date);
+  assert.equal(gap.knowledgeId, k.id);
+  assert.equal(t().faq.length, 0);
+  assert.ok(audits.length >= 1);
+});
+
+test("teachAnswer can also publish a site FAQ", async () => {
+  const r = await actions.teachAnswer({ question: "Office hours?", answer: "Sunday to Thursday, 10 to 6.", alsoFaq: true });
+  assert.equal(r.success, true);
+  assert.equal(t().faq.length, 1);
+  assert.equal(t().faq[0].question, "Office hours?");
+  assert.equal(t().chatKnowledge[0].faqId, t().faq[0].id);
+});
+
+test("teachAnswer validates lengths", async () => {
+  assert.equal((await actions.teachAnswer({ question: " ", answer: "a", alsoFaq: false })).success, false);
+  assert.equal((await actions.teachAnswer({ question: "q".repeat(501), answer: "a", alsoFaq: false })).success, false);
+  assert.equal((await actions.teachAnswer({ question: "q", answer: "a".repeat(2001), alsoFaq: false })).success, false);
+  assert.equal(t().chatKnowledge.length, 0);
+});
+
+test("dismiss resolves a gap without knowledge", async () => {
+  gapSetup();
+  const gap = t().chatMessage.find((m) => m.content === "Maybe.")!;
+  assert.equal((await actions.dismissAnswerGap(gap.id)).success, true);
+  assert.ok(gap.gapResolvedAt instanceof Date);
+  assert.equal(t().chatKnowledge.length, 0);
+  assert.equal((await actions.listAnswerGaps(1)).total, 1);
+});
+
+test("knowledge can be listed, searched, edited, switched off and deleted", async () => {
+  await actions.teachAnswer({ question: "Do you build Shopify stores?", answer: "Yes.", alsoFaq: false });
+  await actions.teachAnswer({ question: "Office hours?", answer: "10 to 6.", alsoFaq: false });
+  assert.equal((await actions.listKnowledge({ search: "", page: 1 })).total, 2);
+  const found = await actions.listKnowledge({ search: "shopify", page: 1 });
+  assert.equal(found.total, 1);
+  const id = found.rows[0].id;
+  assert.equal((await actions.updateKnowledge(id, { question: "Shopify stores?", answer: "Yes, we do.", isActive: false })).success, true);
+  const k = t().chatKnowledge.find((x) => x.id === id)!;
+  assert.equal(k.answer, "Yes, we do.");
+  assert.equal(k.isActive, false);
+  assert.equal((await actions.deleteKnowledge(id)).success, true);
+  assert.equal(t().chatKnowledge.length, 1);
+});
+
+test("answer-learning actions need USER_MANAGEMENT", async () => {
+  gapSetup();
+  role = "EDITOR";
+  await assert.rejects(actions.listAnswerGaps(1));
+  assert.equal((await actions.teachAnswer({ question: "q", answer: "a", alsoFaq: false })).success, false);
+  assert.equal((await actions.dismissAnswerGap("m2")).success, false);
+  assert.equal((await actions.flagReply("m2")).success, false);
+  await assert.rejects(actions.listKnowledge({ search: "", page: 1 }));
+  assert.equal(await actions.countOpenAnswerGaps(), 0);
+  assert.equal(t().chatKnowledge.length, 0);
+});

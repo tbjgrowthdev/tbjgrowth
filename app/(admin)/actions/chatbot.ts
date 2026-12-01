@@ -294,3 +294,210 @@ export async function handBackToAi(id: string): Promise<ActionResult> {
     return failure(error, "Failed to hand the chat back");
   }
 }
+
+// ------------------------------------------------------------------
+// Answer learning: AI replies that need a better answer, and the admin-taught
+// answers (ChatKnowledge) the chat AI uses from then on (lib/chatbot/knowledge.ts).
+// Nothing here is ever written from visitor or model text without an admin
+// saving it.
+// ------------------------------------------------------------------
+
+const GAP_WINDOW_MS = 90 * DAY_MS;
+const GAPS_PAGE_SIZE = 20;
+const MAX_QUESTION_CHARS = 500;
+const MAX_ANSWER_CHARS = 2000;
+
+export type AnswerGapReason = "unsure" | "down" | "flagged";
+export type AnswerGapRow = { messageId: string; conversationId: string; question: string; reply: string; reasons: AnswerGapReason[]; createdAt: Date };
+
+function openGapsWhere(now: Date) {
+  return {
+    role: "ASSISTANT" as const,
+    provider: { not: null },
+    gapResolvedAt: null,
+    createdAt: { gte: new Date(now.getTime() - GAP_WINDOW_MS) },
+    OR: [{ unsure: true }, { feedback: "DOWN" as const }, { flaggedAt: { not: null } }],
+  };
+}
+
+export async function listAnswerGaps(page: number): Promise<{ rows: AnswerGapRow[]; total: number; pageSize: number }> {
+  await requirePermission("USER_MANAGEMENT");
+  const where = openGapsWhere(new Date());
+  const p = Math.max(1, Math.floor(page) || 1);
+  const [messages, total] = await Promise.all([
+    prisma.chatMessage.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (p - 1) * GAPS_PAGE_SIZE,
+      take: GAPS_PAGE_SIZE,
+      select: { id: true, conversationId: true, content: true, unsure: true, feedback: true, flaggedAt: true, createdAt: true },
+    }),
+    prisma.chatMessage.count({ where }),
+  ]);
+
+  const rows: AnswerGapRow[] = [];
+  for (const m of messages) {
+    // The visitor question this reply answered: the latest visitor message before it.
+    const asked = await prisma.chatMessage.findFirst({
+      where: { conversationId: m.conversationId, role: "USER", createdAt: { lt: m.createdAt } },
+      orderBy: { createdAt: "desc" },
+      select: { content: true },
+    });
+    const reasons: AnswerGapReason[] = [];
+    if (m.unsure) reasons.push("unsure");
+    if (m.feedback === "DOWN") reasons.push("down");
+    if (m.flaggedAt) reasons.push("flagged");
+    rows.push({ messageId: m.id, conversationId: m.conversationId, question: asked?.content ?? "", reply: m.content, reasons, createdAt: m.createdAt });
+  }
+  return { rows, total, pageSize: GAPS_PAGE_SIZE };
+}
+
+/** For the sidebar label and the inbox tab. Never throws. */
+export async function countOpenAnswerGaps(): Promise<number> {
+  try {
+    await requirePermission("USER_MANAGEMENT");
+    return await prisma.chatMessage.count({ where: openGapsWhere(new Date()) });
+  } catch {
+    return 0;
+  }
+}
+
+async function aiReply(messageId: string) {
+  const m = await prisma.chatMessage.findUnique({ where: { id: String(messageId) }, select: { id: true, role: true, provider: true, content: true } });
+  return m && m.role === "ASSISTANT" && m.provider ? m : null;
+}
+
+export async function flagReply(messageId: string): Promise<ActionResult> {
+  try {
+    await requirePermission("USER_MANAGEMENT");
+    const m = await aiReply(messageId);
+    if (!m) return { success: false, error: "Only AI replies can be flagged" };
+    await prisma.chatMessage.update({ where: { id: m.id }, data: { flaggedAt: new Date(), gapResolvedAt: null } });
+    await logAudit({ action: "Flagged chat reply as weak", category: "Content", entityType: "ChatMessage", entityId: m.id, entityLabel: m.content.slice(0, 80) });
+    revalidatePath("/admin/chatbot");
+    return { success: true };
+  } catch (error) {
+    return failure(error, "Failed to flag the reply");
+  }
+}
+
+export async function dismissAnswerGap(messageId: string): Promise<ActionResult> {
+  try {
+    await requirePermission("USER_MANAGEMENT");
+    const m = await aiReply(messageId);
+    if (!m) return { success: false, error: "Reply not found" };
+    await prisma.chatMessage.update({ where: { id: m.id }, data: { gapResolvedAt: new Date() } });
+    await logAudit({ action: "Dismissed weak chat answer", category: "Content", entityType: "ChatMessage", entityId: m.id, entityLabel: m.content.slice(0, 80) });
+    revalidatePath("/admin/chatbot");
+    return { success: true };
+  } catch (error) {
+    return failure(error, "Failed to dismiss");
+  }
+}
+
+const knowledgeSchema = z.object({
+  question: z.string().trim().min(1, "Write the question").max(MAX_QUESTION_CHARS, `Questions are limited to ${MAX_QUESTION_CHARS} characters`),
+  answer: z.string().trim().min(1, "Write the answer").max(MAX_ANSWER_CHARS, `Answers are limited to ${MAX_ANSWER_CHARS} characters`),
+});
+
+export async function teachAnswer(data: { question: string; answer: string; sourceMessageId?: string | null; alsoFaq: boolean }): Promise<ActionResult & { knowledgeId?: string }> {
+  try {
+    const session = await requirePermission("USER_MANAGEMENT");
+    const parsed = knowledgeSchema.safeParse(data);
+    if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid answer" };
+    const { question, answer } = parsed.data;
+
+    let faqId: string | null = null;
+    if (data.alsoFaq) {
+      const faq = await prisma.faq.create({ data: { question, answer } });
+      faqId = faq.id;
+      revalidatePath("/");
+      revalidatePath("/admin/faqs");
+    }
+
+    const source = data.sourceMessageId ? await prisma.chatMessage.findUnique({ where: { id: String(data.sourceMessageId) }, select: { id: true } }) : null;
+    const knowledge = await prisma.chatKnowledge.create({
+      data: { question, answer, isActive: true, usedCount: 0, sourceMessageId: source?.id ?? null, faqId, createdById: session.user.id, createdByName: session.user.name || null },
+    });
+    if (source) await prisma.chatMessage.update({ where: { id: source.id }, data: { gapResolvedAt: new Date(), knowledgeId: knowledge.id } });
+
+    await logAudit({
+      action: data.alsoFaq ? "Taught chatbot answer (also site FAQ)" : "Taught chatbot answer",
+      category: "Content",
+      entityType: "ChatKnowledge",
+      entityId: knowledge.id,
+      entityLabel: question.slice(0, 80),
+      after: { question, answer },
+    });
+    revalidatePath("/admin/chatbot");
+    return { success: true, knowledgeId: knowledge.id };
+  } catch (error) {
+    return failure(error, "Failed to save the answer");
+  }
+}
+
+export type KnowledgeRow = { id: string; question: string; answer: string; isActive: boolean; usedCount: number; lastUsedAt: Date | null; faqId: string | null; createdByName: string | null; updatedAt: Date };
+
+export async function listKnowledge(input: { search: string; page: number }): Promise<{ rows: KnowledgeRow[]; total: number; pageSize: number }> {
+  await requirePermission("USER_MANAGEMENT");
+  const q = input.search.trim().slice(0, 100);
+  const where = q ? { OR: [{ question: { contains: q, mode: "insensitive" as const } }, { answer: { contains: q, mode: "insensitive" as const } }] } : {};
+  const p = Math.max(1, Math.floor(input.page) || 1);
+  const [rows, total] = await Promise.all([
+    prisma.chatKnowledge.findMany({
+      where,
+      orderBy: { updatedAt: "desc" },
+      skip: (p - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
+      select: { id: true, question: true, answer: true, isActive: true, usedCount: true, lastUsedAt: true, faqId: true, createdByName: true, updatedAt: true },
+    }),
+    prisma.chatKnowledge.count({ where }),
+  ]);
+  return { rows, total, pageSize: PAGE_SIZE };
+}
+
+export async function updateKnowledge(id: string, data: { question: string; answer: string; isActive: boolean }): Promise<ActionResult> {
+  try {
+    await requirePermission("USER_MANAGEMENT");
+    const parsed = knowledgeSchema.safeParse(data);
+    if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid answer" };
+    const before = await prisma.chatKnowledge.findUnique({ where: { id: String(id) } });
+    if (!before) return { success: false, error: "Answer not found" };
+    const after = { ...parsed.data, isActive: data.isActive === true };
+    await prisma.chatKnowledge.update({ where: { id: before.id }, data: after });
+    await logAudit({
+      action: "Updated chatbot answer",
+      category: "Content",
+      entityType: "ChatKnowledge",
+      entityId: before.id,
+      entityLabel: after.question.slice(0, 80),
+      before: { question: before.question, answer: before.answer, isActive: before.isActive },
+      after,
+    });
+    revalidatePath("/admin/chatbot/knowledge");
+    return { success: true };
+  } catch (error) {
+    return failure(error, "Failed to update the answer");
+  }
+}
+
+export async function deleteKnowledge(id: string): Promise<ActionResult> {
+  try {
+    await requirePermission("USER_MANAGEMENT");
+    const before = await prisma.chatKnowledge.findUnique({ where: { id: String(id) } });
+    if (!before) return { success: false, error: "Answer not found" };
+    await prisma.chatKnowledge.delete({ where: { id: before.id } });
+    await logAudit({
+      action: "Deleted chatbot answer",
+      category: "Content",
+      entityType: "ChatKnowledge",
+      entityId: before.id,
+      entityLabel: before.question.slice(0, 80),
+      before: { question: before.question, answer: before.answer },
+    });
+    revalidatePath("/admin/chatbot/knowledge");
+    return { success: true };
+  } catch (error) {
+    return failure(error, "Failed to delete the answer");
+  }
+}
