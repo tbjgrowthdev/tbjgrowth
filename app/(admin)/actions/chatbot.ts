@@ -201,6 +201,10 @@ export type AdminChatMessage = {
   error: string | null;
   seenByVisitorAt: Date | null;
   emailedAt: Date | null;
+  unsure: boolean;
+  feedback: "UP" | "DOWN" | null;
+  flaggedAt: Date | null;
+  gapResolvedAt: Date | null;
   createdAt: Date;
 };
 
@@ -216,7 +220,7 @@ export async function getChatConversation(id: string, afterId?: string) {
   const messages: AdminChatMessage[] = await prisma.chatMessage.findMany({
     where: { conversationId: id, ...(since ? { createdAt: { gt: since } } : {}) },
     orderBy: { createdAt: "asc" },
-    select: { id: true, role: true, content: true, authorName: true, provider: true, model: true, costUsd: true, error: true, seenByVisitorAt: true, emailedAt: true, createdAt: true },
+    select: { id: true, role: true, content: true, authorName: true, provider: true, model: true, costUsd: true, error: true, seenByVisitorAt: true, emailedAt: true, unsure: true, feedback: true, flaggedAt: true, gapResolvedAt: true, createdAt: true },
   });
   const { visitorToken: _secret, ...safe } = conversation; // the visitor's credential never leaves the server
   void _secret;

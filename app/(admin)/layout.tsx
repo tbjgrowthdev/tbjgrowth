@@ -15,7 +15,7 @@ import { getCspNonce } from "@/lib/csp-nonce";
 import { ADMIN_THEME_STORAGE_KEY, themeInitScript } from "@/lib/theme-init";
 import { isValidImageSrc } from "@/lib/utils";
 import { hasPermission } from "@/lib/permissions";
-import { countNeedsHuman } from "@/app/(admin)/actions/chatbot";
+import { countNeedsHuman, countOpenAnswerGaps } from "@/app/(admin)/actions/chatbot";
 import "../admin.css";
 
 // Applies to every /admin/* route via metadata inheritance — the whole admin
@@ -69,7 +69,8 @@ export default async function AdminLayout({
   const canCreateContent = hasPermission(role, "CREATE");
   const canSeeClients = hasPermission(role, "CLIENT_UPDATES") || hasPermission(role, "CLIENT_MANAGEMENT");
   // Visitors waiting for a person in the website chat, shown on the nav label.
-  const chatsWaiting = canManageUsers ? await countNeedsHuman() : 0;
+  const [chatsWaiting, weakAnswers] = canManageUsers ? await Promise.all([countNeedsHuman(), countOpenAnswerGaps()]) : [0, 0];
+  const chatNotes = [chatsWaiting > 0 ? `${chatsWaiting} waiting` : null, weakAnswers > 0 ? `${weakAnswers} to improve` : null].filter(Boolean).join(", ");
 
   const seoItems: NavEntry[] = [
     { href: "/admin/seo", label: "SEO & Analytics", icon: LineChart },
@@ -134,7 +135,7 @@ export default async function AdminLayout({
         { href: "/admin/clients", label: "Clients", icon: Building2, show: canSeeClients },
         { href: "/admin/booking", label: "Booking", icon: CalendarClock },
         { href: "/admin/leads", label: "Leads", icon: Inbox, show: canManageUsers },
-        { href: "/admin/chatbot", label: chatsWaiting > 0 ? `AI Chatbot (${chatsWaiting} waiting)` : "AI Chatbot", icon: MessagesSquare, show: canManageUsers },
+        { href: "/admin/chatbot", label: chatNotes ? `AI Chatbot (${chatNotes})` : "AI Chatbot", icon: MessagesSquare, show: canManageUsers },
         { href: "/admin/subscribers", label: "Newsletter Subscribers", icon: MailPlus, show: canManageUsers },
       ],
     },

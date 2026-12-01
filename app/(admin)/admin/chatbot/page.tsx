@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { Settings, UserRound, Bot, Mail, Circle } from "lucide-react";
+import { Settings, UserRound, Bot, Mail, Circle, GraduationCap, BookOpen } from "lucide-react";
 import PageTitle from "@/components/Admin/PageTitle";
-import { getChatStats, listChatConversations, type InboxFilter } from "../../actions/chatbot";
+import { countOpenAnswerGaps, getChatStats, listChatConversations, type InboxFilter } from "../../actions/chatbot";
 import { getChatbotSettings } from "@/lib/chatbot/settings";
 import ChatInboxRefresher from "@/components/Admin/Chatbot/ChatInboxRefresher";
 
@@ -26,7 +26,7 @@ export default async function ChatInboxPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const filter: InboxFilter = sp.filter === "live" || sp.filter === "all" ? sp.filter : "needs_human";
   const page = Math.max(1, Number(sp.page) || 1);
-  const [{ rows, total, pageSize }, stats, settings] = await Promise.all([listChatConversations({ filter, page }), getChatStats(), getChatbotSettings()]);
+  const [{ rows, total, pageSize }, stats, settings, openGaps] = await Promise.all([listChatConversations({ filter, page }), getChatStats(), getChatbotSettings(), countOpenAnswerGaps()]);
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const href = (f: InboxFilter, p = 1) => `/admin/chatbot?filter=${f}${p > 1 ? `&page=${p}` : ""}`;
 
@@ -35,9 +35,18 @@ export default async function ChatInboxPage({ searchParams }: { searchParams: Pr
       <ChatInboxRefresher />
       <div className="flex flex-wrap justify-between items-center gap-4">
         <PageTitle>AI Chatbot</PageTitle>
-        <Link href="/admin/chatbot/settings" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-card text-sm font-medium text-foreground hover:border-accent-border">
-          <Settings size={16} /> Settings
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/admin/chatbot/answers" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-card text-sm font-medium text-foreground hover:border-accent-border">
+            <GraduationCap size={16} /> Improve answers
+            {openGaps > 0 && <span className="px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-red-600 text-white">{openGaps}</span>}
+          </Link>
+          <Link href="/admin/chatbot/knowledge" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-card text-sm font-medium text-foreground hover:border-accent-border">
+            <BookOpen size={16} /> Taught answers
+          </Link>
+          <Link href="/admin/chatbot/settings" className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-card text-sm font-medium text-foreground hover:border-accent-border">
+            <Settings size={16} /> Settings
+          </Link>
+        </div>
       </div>
 
       {!settings.enabled && (

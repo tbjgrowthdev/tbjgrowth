@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bot, Circle, Mail, Send, UserRound, Hand, Undo2 } from "lucide-react";
-import { getChatConversation, handBackToAi, replyToConversation, takeOverConversation, type AdminChatMessage } from "@/app/(admin)/actions/chatbot";
+import { Bot, Circle, Flag, GraduationCap, Mail, Send, UserRound, Hand, Undo2 } from "lucide-react";
+import { flagReply, getChatConversation, handBackToAi, replyToConversation, takeOverConversation, type AdminChatMessage } from "@/app/(admin)/actions/chatbot";
+import TeachAnswerDialog from "./TeachAnswerDialog";
 import { withToast } from "@/lib/admin/toast";
 
 type Data = NonNullable<Awaited<ReturnType<typeof getChatConversation>>>;
@@ -23,6 +24,7 @@ export default function ChatConversationLive({ initial, myId }: { initial: Data;
   const [messages, setMessages] = useState<AdminChatMessage[]>(initial.messages);
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
+  const [teachingFrom, setTeachingFrom] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const lastIdRef = useRef<string | undefined>(initial.messages.at(-1)?.id);
 
@@ -56,6 +58,18 @@ export default function ChatConversationLive({ initial, myId }: { initial: Data;
 
   const heldByOther = conversation.mode === "HUMAN" && conversation.assignedAdminId && conversation.assignedAdminId !== myId;
   const mine = conversation.mode === "HUMAN" && conversation.assignedAdminId === myId;
+
+  /** The visitor message a reply answered: the latest visitor message before it. */
+  const questionBefore = (messageId: string) => {
+    const i = messages.findIndex((m) => m.id === messageId);
+    for (let j = i - 1; j >= 0; j--) if (messages[j].role === "USER") return messages[j].content;
+    return "";
+  };
+
+  const flag = async (messageId: string) => {
+    const result = await withToast(flagReply(messageId), { success: "Flagged — it's on the Improve answers list", error: "Couldn't flag the reply" });
+    if (result.success) setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, flaggedAt: new Date() } : m)));
+  };
 
   const run = async (action: () => Promise<{ success: boolean; error?: string }>, success: string | null, error: string) => {
     setBusy(true);
@@ -130,6 +144,32 @@ export default function ChatConversationLive({ initial, myId }: { initial: Data;
               {m.content}
             </div>
             {m.error && <span className="text-[11px] text-red-600 mt-0.5">AI error: {m.error}</span>}
+            {m.role === "ASSISTANT" && m.provider && !m.error && (
+              <div className="flex flex-wrap items-center justify-end gap-2 mt-1 text-[11px]">
+                {m.unsure && <span className="px-1.5 py-0.5 rounded-full bg-yellow-100 text-yellow-800 dark:bg-yellow-950/40 dark:text-yellow-300">AI unsure</span>}
+                {m.feedback === "DOWN" && <span className="px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300">👎 Visitor</span>}
+                {m.feedback === "UP" && <span className="px-1.5 py-0.5 rounded-full bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300">👍 Visitor</span>}
+                {m.gapResolvedAt ? (
+                  <span className="text-caption">answer improved</span>
+                ) : m.flaggedAt ? (
+                  <Link href="/admin/chatbot/answers" className="underline text-brand-orange">flagged — improve it</Link>
+                ) : (
+                  <button type="button" onClick={() => void flag(m.id)} className="inline-flex items-center gap-1 text-caption hover:text-foreground">
+                    <Flag size={11} /> Flag as weak
+                  </button>
+                )}
+              </div>
+            )}
+            {m.role === "AGENT" &&
+              (teachingFrom === m.id ? (
+                <div className="w-full max-w-xl">
+                  <TeachAnswerDialog initialQuestion={questionBefore(m.id)} initialAnswer={m.content} onCancel={() => setTeachingFrom(null)} onDone={() => setTeachingFrom(null)} />
+                </div>
+              ) : (
+                <button type="button" onClick={() => setTeachingFrom(m.id)} className="mt-1 inline-flex items-center gap-1 text-[11px] text-caption hover:text-foreground">
+                  <GraduationCap size={11} /> Save as answer
+                </button>
+              ))}
           </div>
         ))}
       </div>
