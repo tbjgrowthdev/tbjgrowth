@@ -219,17 +219,18 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
         body: JSON.stringify({ conversationId: s?.id ?? null, visitorToken: s?.token ?? null, message: text, locale: locale.code, pagePath: currentPath() }),
       });
       const data = await res.json().catch(() => null);
-      if (data?.conversationId && data?.visitorToken) updateSession({ id: data.conversationId, token: data.visitorToken });
+      // A server error (500) or anything without a chat status: show "couldn't send" and give the text back.
+      if (!data || typeof data.status !== "string") throw new Error("send failed");
+      if (data.conversationId && data.visitorToken) updateSession({ id: data.conversationId, token: data.visitorToken });
       if (data?.status === "ok") {
         setCta({ showLeadForm: !!data.showLeadForm, suggestBooking: !!data.suggestBooking, requestHuman: !!data.requestHuman });
         if (data.requestHuman) setView("human");
       }
       await poll();
       // Replies the server didn't store (limits, disabled) are shown locally.
-      if (data && data.status !== "ok" && data.status !== "error" && typeof data.reply === "string") {
+      if (data.status !== "ok" && data.status !== "error" && typeof data.reply === "string") {
         setMessages((prev) => [...prev, { id: `local-note-${++localSeq.current}`, role: "ASSISTANT", content: data.reply, authorName: null, createdAt: new Date().toISOString() }]);
       }
-      if (!data) throw new Error("send failed");
     } catch {
       setSendError(strings.sendFailed);
       setMessages((prev) => prev.filter((m) => m.id !== localId));
