@@ -222,3 +222,31 @@ test("a chatbot provider without a model uses that provider's default when AI Pr
   await handleChatTurn(base, NOW);
   assert.deepEqual(builtProviders, [{ name: "gemini", model: null }]);
 });
+
+test("one visitor's AI replies are capped per day, others are not", async () => {
+  enable();
+  seedConversation({ visitorKey: "vk1" });
+  for (let i = 0; i < 60; i++) t().chatMessage.push({ id: `a${i}`, conversationId: "c1", role: "ASSISTANT", provider: "anthropic", content: "a", createdAt: minutesAgo(30) });
+  const blocked = await handleChatTurn({ ...base, conversationId: "c1", visitorToken: "tok-1", visitorKey: "vk1" }, NOW);
+  assert.equal(blocked.status, "limit");
+  assert.equal(aiCalls.length, 0);
+  const other = await handleChatTurn({ ...base, visitorKey: "vk2" }, NOW);
+  assert.equal(other.status, "ok");
+});
+
+test("one visitor can start at most 15 conversations a day", async () => {
+  enable();
+  for (let i = 0; i < 15; i++) t().chatConversation.push({ id: `cv${i}`, visitorToken: `t${i}`, visitorKey: "vk1", locale: "en-GB", pagePath: "/", mode: "AI", needsHuman: false, createdAt: minutesAgo(60) });
+  const r = await handleChatTurn({ ...base, visitorKey: "vk1" }, NOW);
+  assert.equal(r.status, "limit");
+  assert.equal(t().chatConversation.length, 15);
+});
+
+test("a new conversation stores the visitor key; no key skips the per-visitor limits", async () => {
+  enable();
+  const r = await handleChatTurn({ ...base, visitorKey: "vk9" }, NOW);
+  assert.equal(r.status, "ok");
+  assert.equal(t().chatConversation[0].visitorKey, "vk9");
+  const anon = await handleChatTurn({ ...base, visitorKey: null }, NOW);
+  assert.equal(anon.status, "ok");
+});

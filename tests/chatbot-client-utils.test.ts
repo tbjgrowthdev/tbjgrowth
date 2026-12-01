@@ -4,7 +4,7 @@
 // text, merging polled messages, and the offline email's resume parameter.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { linkifyChatText, mergeMessages, parseResumeParam } from "@/lib/chatbot/client-utils";
+import { linkifyChatText, mergeMessages, parseResumeParam, pollDelay } from "@/lib/chatbot/client-utils";
 
 test("linkify keeps site paths as links", () => {
   assert.deepEqual(linkifyChatText("See /pricing for details."), [
@@ -57,4 +57,17 @@ test("parseResumeParam accepts id.token and rejects anything else", () => {
   assert.equal(parseResumeParam("a.b.c"), null);
   assert.equal(parseResumeParam("<x>.y"), null);
   assert.equal(parseResumeParam("a." + "x".repeat(200)), null);
+});
+
+test("polling backs off when the chat is idle", () => {
+  const min = 60_000;
+  assert.equal(pollDelay(30_000, false), 4000);
+  assert.equal(pollDelay(3 * min, false), 15_000);
+  assert.equal(pollDelay(20 * min, false), 30_000);
+});
+
+test("polling stays fast while the visitor waits for the team", () => {
+  const min = 60_000;
+  assert.equal(pollDelay(5 * min, true), 4000);
+  assert.equal(pollDelay(20 * min, true), 15_000);
 });

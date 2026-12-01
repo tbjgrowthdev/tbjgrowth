@@ -6,6 +6,7 @@ import { getLocaleByCode } from "@/lib/i18n";
 import { getChatbotSettings, welcomeFor, chatLanguage } from "./settings";
 import { isWithinOfficeHours } from "./availability";
 import { loadVisitorConversation, newVisitorToken } from "./visitor-auth";
+import { contactRequestsExhausted, visitorConversationsExhausted } from "./limits";
 
 // The visitor-facing operations behind app/api/chat/*: polling for new
 // messages, "talk to our team", and the in-chat lead form. Route handlers
@@ -100,10 +101,10 @@ export async function pollConversation(input: { id: string | null; token: string
   };
 }
 
-export type HumanRequestInput = { conversationId: string | null; visitorToken: string | null; email: string; name: string | null; locale: string; pagePath: string };
+export type HumanRequestInput = { conversationId: string | null; visitorToken: string | null; email: string; name: string | null; locale: string; pagePath: string; visitorKey?: string | null };
 export type HumanRequestResult =
   | { status: "ok"; conversationId: string; visitorToken: string; withinOfficeHours: boolean }
-  | { status: "invalid" | "disabled" };
+  | { status: "invalid" | "disabled" | "limit" };
 
 export async function requestHuman(input: HumanRequestInput, now: Date = new Date()): Promise<HumanRequestResult> {
   const email = emailSchema.safeParse(input.email);
@@ -113,10 +114,17 @@ export async function requestHuman(input: HumanRequestInput, now: Date = new Dat
   const settings = await getChatbotSettings();
   if (!settings.enabled) return { status: "disabled" };
 
+  const visitorKey = input.visitorKey ?? null;
   let conversation = await loadVisitorConversation(input.conversationId, input.visitorToken);
+  // A repeat request on a chat that already asked only updates the email, so
+  // only a first request counts against the daily contact limits.
+  if (!conversation?.humanRequestedAt && (await contactRequestsExhausted(visitorKey, email.data, [HUMAN_REQUEST_SOURCE, LEAD_SOURCE], now))) {
+    return { status: "limit" };
+  }
   if (!conversation) {
+    if (await visitorConversationsExhausted(visitorKey, now)) return { status: "limit" };
     conversation = await prisma.chatConversation.create({
-      data: { visitorToken: newVisitorToken(), locale: input.locale, pagePath: input.pagePath, mode: "AI", needsHuman: false, createdAt: now },
+      data: { visitorToken: newVisitorToken(), visitorKey, locale: input.locale, pagePath: input.pagePath, mode: "AI", needsHuman: false, createdAt: now },
     });
   }
   const visitorName = name.data || null;
@@ -151,8 +159,8 @@ export async function requestHuman(input: HumanRequestInput, now: Date = new Dat
   return ok;
 }
 
-export type ChatLeadInput = { conversationId: string; visitorToken: string; name: string; email: string; phone: string | null; note: string | null };
-export type ChatLeadResult = { status: "ok" } | { status: "invalid" | "not_found" | "disabled" };
+export type ChatLeadInput = { conversationId: string; visitorToken: string; name: string; email: string; phone: string | null; note: string | null; visitorKey?: string | null };
+export type ChatLeadResult = { status: "ok" } | { status: "invalid" | "not_found" | "disabled" | "limit" };
 
 const leadSchema = z.object({
   name: z.string().trim().min(1).max(200),
@@ -171,6 +179,7 @@ export async function submitChatLead(input: ChatLeadInput, now: Date = new Date(
   if (!conversation) return { status: "not_found" };
 
   const { name, email, phone, note } = parsed.data;
+  if (await contactRequestsExhausted(input.visitorKey ?? null, email, [HUMAN_REQUEST_SOURCE, LEAD_SOURCE], now)) return { status: "limit" };
   const messages = await prisma.chatMessage.findMany({ where: { conversationId: conversation.id }, orderBy: { createdAt: "asc" } });
   const lead = await prisma.formSubmission.create({
     data: {

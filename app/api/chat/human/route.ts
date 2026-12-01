@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { withinIpAndGlobalLimits } from "@/lib/rate-limit";
 import { requestHuman } from "@/lib/chatbot/visitor-api";
-import { idSchema, json, localeSchema, pagePathSchema, readJsonBody, tokenSchema } from "@/lib/chatbot/http";
+import { idSchema, json, localeSchema, pagePathSchema, readJsonBody, requestVisitorKey, tokenSchema } from "@/lib/chatbot/http";
 
 // "Talk to our team" from the website chat: stores the visitor's email on the
 // conversation, creates one lead and pushes the admins (lib/chatbot/visitor-api.ts).
@@ -32,8 +32,9 @@ export async function POST(req: Request) {
       name: d.name ?? null,
       locale: d.locale,
       pagePath: d.pagePath,
+      visitorKey: await requestVisitorKey(req),
     });
-    const status = result.status === "ok" ? 200 : result.status === "disabled" ? 503 : 400;
+    const status = result.status === "ok" ? 200 : result.status === "disabled" ? 503 : result.status === "limit" ? 429 : 400;
     return json(result, status);
   } catch (error) {
     console.error("Chat human request failed:", error);

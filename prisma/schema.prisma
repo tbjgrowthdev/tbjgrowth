@@ -594,6 +594,9 @@ enum ChatRole {
 model ChatConversation {
   id                String        @id @default(cuid())
   visitorToken      String        @unique
+  // Keyed hash of IP + UTC day (lib/chatbot/visitor-key.ts), for per-visitor
+  // daily limits. Never the IP itself; changes every day.
+  visitorKey        String?
   locale            String
   pagePath          String
   mode              ChatMode      @default(AI)
@@ -614,6 +617,7 @@ model ChatConversation {
 
   @@index([updatedAt])
   @@index([needsHuman, mode])
+  @@index([visitorKey, createdAt])
 }
 
 model ChatMessage {

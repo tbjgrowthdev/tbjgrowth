@@ -202,3 +202,35 @@ test("POST /api/chat/human: 400 on a bad email", async () => {
   const res = await humanRoute.POST(post("http://localhost/api/chat/human", { email: "x", locale: "en-GB", pagePath: "/" }));
   assert.equal(res.status, 400);
 });
+
+test("talk-to-team: one visitor gets at most 3 contact requests a day", async () => {
+  enable();
+  for (let i = 0; i < 3; i++) t().chatConversation.push({ id: `x${i}`, visitorToken: `tx${i}`, visitorKey: "vk1", locale: "en-GB", pagePath: "/", mode: "AI", needsHuman: true, leadId: `lead${i}`, createdAt: NOW, updatedAt: NOW });
+  const r = await requestHuman({ conversationId: null, visitorToken: null, email: "new@x.co", name: null, locale: "en-GB", pagePath: "/", visitorKey: "vk1" }, NOW);
+  assert.equal(r.status, "limit");
+  assert.equal(t().formSubmission.length, 0);
+  assert.equal(pushes.length, 0);
+});
+
+test("talk-to-team: one email address gets at most 3 chat leads a day", async () => {
+  enable();
+  for (let i = 0; i < 3; i++) t().formSubmission.push({ id: `f${i}`, email: "spam@x.co", source: "AI Chat – human request", createdAt: NOW });
+  const r = await requestHuman({ conversationId: null, visitorToken: null, email: "SPAM@x.co", name: null, locale: "en-GB", pagePath: "/", visitorKey: "vk2" }, NOW);
+  assert.equal(r.status, "limit");
+  assert.equal(t().formSubmission.length, 3);
+});
+
+test("lead form is limited the same way", async () => {
+  enable();
+  seed({ visitorKey: "vk1" });
+  for (let i = 0; i < 3; i++) t().formSubmission.push({ id: `f${i}`, email: "k@x.co", source: "AI Chat", createdAt: NOW });
+  const r = await submitChatLead({ conversationId: "c1", visitorToken: "tok-1", name: "K", email: "k@x.co", phone: null, note: null, visitorKey: "vk1" }, NOW);
+  assert.equal(r.status, "limit");
+});
+
+test("POST /api/chat/human: 429 when the daily contact limit is reached", async () => {
+  enable();
+  for (let i = 0; i < 3; i++) t().formSubmission.push({ id: `f${i}`, email: "spam@x.co", source: "AI Chat – human request", createdAt: new Date() });
+  const res = await humanRoute.POST(post("http://localhost/api/chat/human", { email: "spam@x.co", locale: "en-GB", pagePath: "/" }));
+  assert.equal(res.status, 429);
+});

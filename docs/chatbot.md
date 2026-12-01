@@ -97,9 +97,18 @@ never emailed.
 | Visitor messages per chat | 30 | `lib/chatbot/respond.ts` |
 | AI replies per 24 h, all visitors | `dailyMessageCap` (default 500) | Settings |
 | Sends per IP | 20/min | `CHAT_IP_LIMITER`, `wrangler.jsonc` |
-| Polls per IP | 30/min | `CHAT_POLL_IP_LIMITER` |
+| Polls per IP | 120/min (the widget polls every 4 s when active, 15–30 s when idle) | `CHAT_POLL_IP_LIMITER` |
 | All sends | 300/min | `CHAT_GLOBAL_LIMITER` |
 | AI output | 700 tokens | `AI_MAX_TOKENS` |
+| AI replies per visitor per day | 60 | `lib/chatbot/limits.ts` |
+| New chats per visitor per day | 15 | `lib/chatbot/limits.ts` |
+| Chat leads (talk-to-team + lead form) per visitor, and per email, per day | 3 each | `lib/chatbot/limits.ts` |
+
+"Per visitor" counts by `ChatConversation.visitorKey`: an HMAC of the IP and the
+UTC day, keyed with `NEXTAUTH_SECRET` (`lib/chatbot/visitor-key.ts`). It changes
+every day and is never the IP itself, so one visitor (or script) can't use up the
+site-wide daily cap or flood the lead inbox. A request with no IP header skips
+the per-visitor limits; the Cloudflare limiters still apply.
 
 When a limit is hit, the visitor is pointed to Call, WhatsApp and the team.
 
@@ -114,7 +123,7 @@ standing guidance, for example "mention the free audit".
 
 ## Privacy and retention
 
-- No IP address is stored. The visitor's only credential is a random 32-byte
+- No IP address is stored, only the daily-rotating visitor key above. The visitor's only credential is a random 32-byte
   token. A wrong token reads nothing; it behaves like an unknown chat.
 - The visitor's email is used only to reply to that chat.
 - Conversations and their messages are deleted **90 days after the last
@@ -123,8 +132,8 @@ standing guidance, for example "mention the free audit".
 
 ## Deploying
 
-1. Apply the migration `prisma/migrations/20261130000000_chatbot` (additive
-   only).
+1. Apply the migrations `prisma/migrations/20261130000000_chatbot` and
+   `20261201000000_chat_visitor_key` (both additive only).
 2. Deploy. The three rate-limit bindings are in `wrangler.jsonc`, namespaces
    1010–1012. No new environment variables are needed. Offline emails use
    `RESEND_API_KEY` and `NEXT_PUBLIC_BASE_URL`, as before.

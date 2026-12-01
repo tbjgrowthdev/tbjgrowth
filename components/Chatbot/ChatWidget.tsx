@@ -8,7 +8,7 @@ import { FaWhatsapp } from "react-icons/fa";
 import type { LocaleConfig } from "@/lib/i18n";
 import { withLocalePrefix } from "@/lib/i18n";
 import { chatStrings } from "@/lib/chatbot/strings";
-import { mergeMessages, parseResumeParam } from "@/lib/chatbot/client-utils";
+import { mergeMessages, parseResumeParam, pollDelay } from "@/lib/chatbot/client-utils";
 import ChatMessageText from "./ChatMessageText";
 import ChatContactForm, { type ContactFormValues } from "./ChatContactForm";
 
@@ -43,7 +43,6 @@ type Session = { id: string; token: string };
 type Cta = { showLeadForm: boolean; suggestBooking: boolean; requestHuman: boolean };
 
 const STORAGE_KEY = "tbj-chat";
-const POLL_MS = 4000;
 const MAX_CHARS = 1000;
 const MAX_PATH = 300;
 const NO_CTA: Cta = { showLeadForm: false, suggestBooking: false, requestHuman: false };
@@ -86,6 +85,9 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
   const sessionRef = useRef<Session | null>(null);
   const messagesRef = useRef<UiMessage[]>([]);
   const localSeq = useRef(0);
+  // Bumped on every send and every new message; the poll loop measures idle time from it.
+  const activityRef = useRef(0);
+  const waitingRef = useRef(false);
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
@@ -121,7 +123,11 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
       if (!res.ok) return;
       const data = (await res.json()) as Meta & { messages: UiMessage[] };
       setMeta({ enabled: data.enabled, welcome: data.welcome, withinOfficeHours: data.withinOfficeHours, mode: data.mode, needsHuman: data.needsHuman, agentName: data.agentName });
-      if (data.messages.length) setMessages((prev) => mergeMessages(prev, data.messages));
+      waitingRef.current = data.mode === "HUMAN" || data.needsHuman;
+      if (data.messages.length) {
+        activityRef.current++;
+        setMessages((prev) => mergeMessages(prev, data.messages));
+      }
     } catch {
       // Offline for a moment: the next poll catches up.
     }
@@ -145,15 +151,30 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
     }
   }, [updateSession]);
 
-  // Load state on open, then poll while open and visible.
+  // Load state on open, then keep polling while open: every 4 s while the chat
+  // is active or the visitor waits for the team, slowing down once it's idle
+  // (pollDelay). Hidden tabs skip the request but keep the loop alive.
   useEffect(() => {
     if (!open) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetching the chat from the server when the panel opens
-    void poll();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void poll();
-    }, POLL_MS);
-    return () => window.clearInterval(timer);
+    let cancelled = false;
+    let timer: number | undefined;
+    let idleSince = Date.now();
+    let seenActivity = activityRef.current;
+    const loop = async () => {
+      if (cancelled) return;
+      if (document.visibilityState === "visible") await poll();
+      if (cancelled) return;
+      if (activityRef.current !== seenActivity) {
+        seenActivity = activityRef.current;
+        idleSince = Date.now();
+      }
+      timer = window.setTimeout(loop, pollDelay(Date.now() - idleSince, waitingRef.current));
+    };
+    void loop();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [open, poll]);
 
   useEffect(() => {
@@ -185,6 +206,7 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
       requestAnimationFrame(() => resizeComposer(inputRef.current));
     }
     setCta(NO_CTA);
+    activityRef.current++;
     const localId = `local-${++localSeq.current}`;
     setMessages((prev) => [...prev, { id: localId, role: "USER", content: text, authorName: null, createdAt: new Date().toISOString(), pending: true }]);
     setSending(true);
@@ -225,33 +247,35 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
         body: JSON.stringify({ conversationId: s?.id ?? null, visitorToken: s?.token ?? null, email: v.email, name: v.name || null, locale: locale.code, pagePath: currentPath() }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || data?.status !== "ok") return false;
+      if (res.status === 429) return strings.limitReply;
+      if (!res.ok || data?.status !== "ok") return strings.sendFailed;
       updateSession({ id: data.conversationId, token: data.visitorToken });
       setMeta((m) => (m ? { ...m, needsHuman: true, withinOfficeHours: data.withinOfficeHours } : m));
       setView("chat");
       setCta(NO_CTA);
       return true;
     } catch {
-      return false;
+      return strings.sendFailed;
     }
   };
 
   const submitLead = async (v: ContactFormValues) => {
     const s = sessionRef.current;
-    if (!s) return false;
+    if (!s) return strings.sendFailed;
     try {
       const res = await fetch("/api/chat/lead", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ conversationId: s.id, visitorToken: s.token, name: v.name, email: v.email, phone: v.phone || null, note: v.note || null }),
       });
-      if (!res.ok) return false;
+      if (res.status === 429) return strings.limitReply;
+      if (!res.ok) return strings.sendFailed;
       setLeadSent(true);
       setView("chat");
       setCta(NO_CTA);
       return true;
     } catch {
-      return false;
+      return strings.sendFailed;
     }
   };
 

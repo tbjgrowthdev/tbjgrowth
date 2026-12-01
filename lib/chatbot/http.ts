@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { getLocaleByCode } from "@/lib/i18n";
 import { isCrossSiteRequest } from "@/lib/rate-limit";
+import { getNextAuthSecret } from "@/lib/env";
+import { requestIp, visitorKeyFor } from "./visitor-key";
 
 // Shared request plumbing for the public chat routes (app/api/chat/*).
 
@@ -26,4 +28,9 @@ export async function readJsonBody(req: Request): Promise<{ body: unknown } | { 
   } catch {
     return { error: json({ error: "bad_request" }, 400) };
   }
+}
+
+/** The per-visitor limit key for this request (a daily-rotating hash, never the IP). */
+export function requestVisitorKey(req: Request): Promise<string | null> {
+  return visitorKeyFor(requestIp(req.headers), new Date(), getNextAuthSecret());
 }

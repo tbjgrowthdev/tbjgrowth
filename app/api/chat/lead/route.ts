@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { withinIpAndGlobalLimits } from "@/lib/rate-limit";
 import { submitChatLead } from "@/lib/chatbot/visitor-api";
-import { idSchema, json, readJsonBody, tokenSchema } from "@/lib/chatbot/http";
+import { idSchema, json, readJsonBody, requestVisitorKey, tokenSchema } from "@/lib/chatbot/http";
 
 // The in-chat lead form (shown when the AI spots buying intent). Creates a
 // lead with source "AI Chat" and the transcript (lib/chatbot/visitor-api.ts).
@@ -25,8 +25,8 @@ export async function POST(req: Request) {
 
   try {
     const d = parsed.data;
-    const result = await submitChatLead({ conversationId: d.conversationId, visitorToken: d.visitorToken, name: d.name, email: d.email, phone: d.phone ?? null, note: d.note ?? null });
-    const status = result.status === "ok" ? 200 : result.status === "not_found" ? 404 : result.status === "disabled" ? 503 : 400;
+    const result = await submitChatLead({ conversationId: d.conversationId, visitorToken: d.visitorToken, name: d.name, email: d.email, phone: d.phone ?? null, note: d.note ?? null, visitorKey: await requestVisitorKey(req) });
+    const status = result.status === "ok" ? 200 : result.status === "not_found" ? 404 : result.status === "disabled" ? 503 : result.status === "limit" ? 429 : 400;
     return json(result, status);
   } catch (error) {
     console.error("Chat lead failed:", error);

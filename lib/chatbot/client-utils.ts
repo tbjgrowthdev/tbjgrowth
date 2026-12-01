@@ -84,3 +84,17 @@ export function parseResumeParam(value: string | null | undefined): { id: string
   if (!/^[A-Za-z0-9]{1,40}$/.test(id) || !/^[A-Za-z0-9_-]{1,100}$/.test(token)) return null;
   return { id, token };
 }
+
+/**
+ * How long the widget waits before its next poll. Fast while something is
+ * happening or the visitor is waiting for the team; slower once the chat has
+ * been idle, so an open-but-forgotten tab (or several visitors behind one
+ * office IP) doesn't hammer the server or hit the per-IP poll limit.
+ */
+export function pollDelay(idleMs: number, waitingForTeam: boolean): number {
+  const minute = 60_000;
+  if (waitingForTeam) return idleMs < 10 * minute ? 4000 : 15_000;
+  if (idleMs < 2 * minute) return 4000;
+  if (idleMs < 10 * minute) return 15_000;
+  return 30_000;
+}

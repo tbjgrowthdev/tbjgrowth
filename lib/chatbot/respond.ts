@@ -11,6 +11,7 @@ import { gatherChatGrounding } from "./context";
 import { buildChatSystemPrompt, buildTranscriptPrompt, normalizeModelReply, type ChatTurn } from "./prompt";
 import { isWithinOfficeHours, shouldAutoHandBack } from "./availability";
 import { loadVisitorConversation, newVisitorToken } from "./visitor-auth";
+import { visitorAiRepliesExhausted, visitorConversationsExhausted } from "./limits";
 
 // One visitor message, start to finish. In AI mode it gets a grounded AI
 // reply; in HUMAN mode (an admin took the chat over) it is only stored and the
@@ -28,7 +29,8 @@ export type ChatTurnResult =
   | { status: "ok"; conversationId: string; visitorToken: string; reply: string | null; showLeadForm: boolean; suggestBooking: boolean; requestHuman: boolean; mode: "AI" | "HUMAN" }
   | { status: "disabled" | "limit" | "too_long" | "error"; conversationId: string | null; visitorToken: string | null; reply: string };
 
-export type ChatTurnInput = { conversationId: string | null; visitorToken: string | null; message: string; locale: string; pagePath: string };
+/** visitorKey: the daily-rotating hash the per-visitor limits count by (lib/chatbot/visitor-key.ts); null skips them. */
+export type ChatTurnInput = { conversationId: string | null; visitorToken: string | null; message: string; locale: string; pagePath: string; visitorKey?: string | null };
 
 const later = (d: Date, ms: number) => new Date(d.getTime() + ms);
 
@@ -54,10 +56,14 @@ export async function handleChatTurn(input: ChatTurnInput, now: Date = new Date(
     return { status: "too_long", conversationId: input.conversationId, visitorToken: input.visitorToken, reply: strings.tooLongReply };
   }
 
+  const visitorKey = input.visitorKey ?? null;
   let conversation = await loadVisitorConversation(input.conversationId, input.visitorToken);
   if (!conversation) {
+    if (await visitorConversationsExhausted(visitorKey, now)) {
+      return { status: "limit", conversationId: null, visitorToken: null, reply: strings.limitReply };
+    }
     conversation = await prisma.chatConversation.create({
-      data: { visitorToken: newVisitorToken(), locale: input.locale, pagePath: input.pagePath, mode: "AI", needsHuman: false, createdAt: now },
+      data: { visitorToken: newVisitorToken(), visitorKey, locale: input.locale, pagePath: input.pagePath, mode: "AI", needsHuman: false, createdAt: now },
     });
   }
   const ids = { conversationId: conversation.id, visitorToken: conversation.visitorToken };
@@ -89,6 +95,7 @@ export async function handleChatTurn(input: ChatTurnInput, now: Date = new Date(
     where: { role: "ASSISTANT", provider: { not: null }, createdAt: { gte: new Date(now.getTime() - DAY_MS) } },
   });
   if (aiRepliesToday >= settings.dailyMessageCap) return { status: "limit", ...ids, reply: strings.limitReply };
+  if (await visitorAiRepliesExhausted(visitorKey, now)) return { status: "limit", ...ids, reply: strings.limitReply };
 
   const all = await prisma.chatMessage.findMany({ where: { conversationId: conversation.id }, orderBy: { createdAt: "asc" } });
   const earlier = all.slice(0, -1).filter((m) => !m.error && m.content !== strings.handbackNote);

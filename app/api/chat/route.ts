@@ -4,7 +4,7 @@ import { handleChatTurn } from "@/lib/chatbot/respond";
 import { pollConversation } from "@/lib/chatbot/visitor-api";
 import { chatStrings } from "@/lib/chatbot/strings";
 import { getLocaleByCode } from "@/lib/i18n";
-import { idSchema, json, localeSchema, pagePathSchema, readJsonBody, tokenSchema } from "@/lib/chatbot/http";
+import { idSchema, json, localeSchema, pagePathSchema, readJsonBody, requestVisitorKey, tokenSchema } from "@/lib/chatbot/http";
 
 // Public website chat (components/Chatbot). Unauthenticated by design: a
 // conversation is addressed by id + its secret visitorToken. Every send can
@@ -39,6 +39,7 @@ export async function POST(req: Request) {
       message: input.message,
       locale: input.locale,
       pagePath: input.pagePath,
+      visitorKey: await requestVisitorKey(req),
     });
     return json(result, result.status === "disabled" ? 503 : 200);
   } catch (error) {

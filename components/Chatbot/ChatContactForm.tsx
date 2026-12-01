@@ -20,7 +20,8 @@ export default function ChatContactForm({
   variant: "human" | "lead";
   strings: ChatStrings;
   privacyHref: string;
-  onSubmit: (values: ContactFormValues) => Promise<boolean>;
+  /** true on success, or the message to show (e.g. the daily limit). */
+  onSubmit: (values: ContactFormValues) => Promise<true | string>;
   onCancel: () => void;
 }) {
   const [values, setValues] = useState<ContactFormValues>({ email: "", name: "", phone: "", note: "" });
@@ -35,8 +36,8 @@ export default function ChatContactForm({
     setError(null);
     setBusy(true);
     try {
-      const ok = await onSubmit(values);
-      if (!ok) setError(strings.sendFailed);
+      const result = await onSubmit(values);
+      if (result !== true) setError(result);
     } finally {
       setBusy(false);
     }
