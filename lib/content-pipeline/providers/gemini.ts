@@ -3,7 +3,9 @@ import { AiProviderError } from "./types";
 import { providerFetch, textRequestTimeoutMs } from "./http";
 import { redactSecret } from "./catalog";
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+// gemini-2.5-flash was retired for new keys ("no longer available to new
+// users"); gemini-3.5-flash-lite is the model this account runs on today.
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
 export function createGeminiProvider(apiKey: string | null, modelOverride?: string): AiProvider {
   const model = modelOverride || process.env.GEMINI_MODEL || DEFAULT_MODEL;
