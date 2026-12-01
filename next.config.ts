@@ -26,6 +26,12 @@ const nextConfig: NextConfig = {
       bodySizeLimit: "10mb",
     },
     cpus: 1,
+    // Turbopack's persistent dev cache (on by default in 16.4) puts `next dev`
+    // into an endless reload loop: every HMR subscription gets a "restart" for
+    // the main-app chunk list and the page reloads (vercel/next.js#100267,
+    // fix pending in #100291). Dev only; production builds are unaffected.
+    // Remove once a Next release with that fix is installed.
+    turbopackFileSystemCacheForDev: false,
   },
   images: {
     // Cloudinary and Cloudflare Image Transformations do the resizing and
