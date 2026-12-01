@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { CalendarDays, Loader2, MessageCircle, Phone, Send, UserRound, X } from "lucide-react";
+import { ArrowUp, CalendarDays, Loader2, MessageCircle, Phone, Sparkles, UserRound, X } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import type { LocaleConfig } from "@/lib/i18n";
 import { withLocalePrefix } from "@/lib/i18n";
@@ -17,7 +17,8 @@ import ChatContactForm, { type ContactFormValues } from "./ChatContactForm";
 // an email and flags the chat for the admins, who can take it over from
 // /admin/chatbot. While the panel is open and the tab visible it polls every
 // 4 s, which is how team replies arrive. When the bot is disabled the panel
-// is just the old Call / WhatsApp options.
+// is just the Call / WhatsApp options. The launcher and panel always sit at
+// the bottom right, in every locale (Arabic pages included).
 
 type UiMessage = {
   id: string;
@@ -43,6 +44,7 @@ type Cta = { showLeadForm: boolean; suggestBooking: boolean; requestHuman: boole
 const STORAGE_KEY = "tbj-chat";
 const POLL_MS = 4000;
 const MAX_CHARS = 1000;
+const MAX_PATH = 300;
 const NO_CTA: Cta = { showLeadForm: false, suggestBooking: false, requestHuman: false };
 
 function readSession(): Session | null {
@@ -64,6 +66,8 @@ function writeSession(s: Session | null) {
   }
 }
 
+const currentPath = () => window.location.pathname.slice(0, MAX_PATH);
+
 export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfig, "code" | "prefix" | "language" | "dir">; phone?: string | null }) {
   const strings = chatStrings(locale.language);
   const [open, setOpen] = useState(false);
@@ -80,6 +84,7 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sessionRef = useRef<Session | null>(null);
   const messagesRef = useRef<UiMessage[]>([]);
+  const localSeq = useRef(0);
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
@@ -162,14 +167,24 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, view, sending, cta]);
 
-  const send = async () => {
-    const text = input.trim();
+  const resizeComposer = (el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  };
+
+  /** Sends the composer text, or `preset` (a suggestion chip) without touching the composer. */
+  const send = async (preset?: string) => {
+    const text = (preset ?? input).trim();
     if (!text || sending) return;
     if (text.length > MAX_CHARS) return setSendError(strings.tooLongReply);
     setSendError(null);
-    setInput("");
+    if (preset === undefined) {
+      setInput("");
+      requestAnimationFrame(() => resizeComposer(inputRef.current));
+    }
     setCta(NO_CTA);
-    const localId = `local-${Date.now()}`;
+    const localId = `local-${++localSeq.current}`;
     setMessages((prev) => [...prev, { id: localId, role: "USER", content: text, authorName: null, createdAt: new Date().toISOString(), pending: true }]);
     setSending(true);
     try {
@@ -177,7 +192,7 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ conversationId: s?.id ?? null, visitorToken: s?.token ?? null, message: text, locale: locale.code, pagePath: window.location.pathname }),
+        body: JSON.stringify({ conversationId: s?.id ?? null, visitorToken: s?.token ?? null, message: text, locale: locale.code, pagePath: currentPath() }),
       });
       const data = await res.json().catch(() => null);
       if (data?.conversationId && data?.visitorToken) updateSession({ id: data.conversationId, token: data.visitorToken });
@@ -188,13 +203,13 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
       await poll();
       // Replies the server didn't store (limits, disabled) are shown locally.
       if (data && data.status !== "ok" && data.status !== "error" && typeof data.reply === "string") {
-        setMessages((prev) => [...prev, { id: `local-note-${Date.now()}`, role: "ASSISTANT", content: data.reply, authorName: null, createdAt: new Date().toISOString() }]);
+        setMessages((prev) => [...prev, { id: `local-note-${++localSeq.current}`, role: "ASSISTANT", content: data.reply, authorName: null, createdAt: new Date().toISOString() }]);
       }
       if (!data) throw new Error("send failed");
     } catch {
       setSendError(strings.sendFailed);
       setMessages((prev) => prev.filter((m) => m.id !== localId));
-      setInput(text);
+      if (preset === undefined) setInput(text);
     } finally {
       setSending(false);
     }
@@ -206,7 +221,7 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
       const res = await fetch("/api/chat/human", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ conversationId: s?.id ?? null, visitorToken: s?.token ?? null, email: v.email, name: v.name || null, locale: locale.code, pagePath: window.location.pathname }),
+        body: JSON.stringify({ conversationId: s?.id ?? null, visitorToken: s?.token ?? null, email: v.email, name: v.name || null, locale: locale.code, pagePath: currentPath() }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || data?.status !== "ok") return false;
@@ -246,134 +261,186 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
     }
   };
 
-  const banner =
-    meta?.mode === "HUMAN"
-      ? strings.agentJoined.replace("{name}", meta.agentName || strings.teamLabel)
-      : meta?.needsHuman
-        ? meta.withinOfficeHours
-          ? strings.humanNotified
-          : strings.humanOffline
-        : null;
-  const waitingForTeam = meta?.mode === "HUMAN";
-
-  const contactChips = (
-    <div className="flex gap-2">
-      {callHref && (
-        <a href={callHref} className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent-border">
-          <Phone className="w-3.5 h-3.5" /> {strings.callUs}
-        </a>
-      )}
-      {whatsappHref && (
-        <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:border-accent-border">
-          <FaWhatsapp className="w-3.5 h-3.5 text-green-600" /> {strings.whatsapp}
-        </a>
-      )}
-    </div>
-  );
+  const humanMode = meta?.mode === "HUMAN";
+  const banner = humanMode
+    ? strings.agentJoined.replace("{name}", meta?.agentName || strings.teamLabel)
+    : meta?.needsHuman
+      ? meta.withinOfficeHours
+        ? strings.humanNotified
+        : strings.humanOffline
+      : null;
+  const showSuggestions = !!meta?.enabled && messages.length === 0 && view === "chat" && !sending;
+  const showTeamButton = !!meta?.enabled && !humanMode && !meta?.needsHuman && view === "chat";
+  const headerIcon = "w-9 h-9 rounded-full flex items-center justify-center text-white/90 hover:bg-white/15 transition-colors";
+  const pill = "inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-sm font-medium text-foreground hover:border-accent-border";
 
   return (
-    <div dir={locale.dir} className="fixed bottom-6 end-6 z-40 flex flex-col items-end gap-3">
+    <>
       <AnimatePresence>
         {open && (
           <motion.div
+            dir={locale.dir}
             role="dialog"
             aria-label={strings.title}
-            initial={{ opacity: 0, y: 20, scale: 0.97 }}
+            initial={{ opacity: 0, y: 16, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.97 }}
-            transition={{ duration: 0.18 }}
-            className="fixed inset-0 sm:inset-auto sm:bottom-24 sm:end-6 sm:w-[380px] sm:h-[min(560px,calc(100vh-8rem))] flex flex-col bg-background sm:rounded-2xl shadow-2xl border border-border overflow-hidden"
+            exit={{ opacity: 0, y: 16, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: "easeOut" }}
+            style={{ transformOrigin: "bottom right" }}
+            className="fixed z-[60] inset-0 sm:inset-auto sm:right-6 sm:bottom-24 sm:w-[384px] sm:h-[min(640px,calc(100dvh-8rem))] flex flex-col bg-background sm:rounded-2xl border border-border shadow-[0_24px_64px_-16px_rgba(0,0,0,0.5)] overflow-hidden"
           >
             {/* Header */}
-            <div className="flex items-center gap-3 px-4 py-3 bg-gradient-to-br from-brand-orange-deep to-brand-orange text-white">
-              <div className="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-                <MessageCircle className="w-5 h-5" />
+            <div className="shrink-0 bg-gradient-to-br from-brand-orange-deep to-brand-orange text-white px-4 py-3.5">
+              <div className="flex items-center gap-3">
+                <div className="relative shrink-0">
+                  <div className="w-10 h-10 rounded-full bg-white/15 ring-1 ring-white/25 flex items-center justify-center">
+                    {humanMode ? <UserRound className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
+                  </div>
+                  <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-brand-orange-deep" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold leading-tight truncate">{humanMode ? meta?.agentName || strings.teamLabel : strings.title}</p>
+                  <p className="text-xs text-white/80 leading-tight mt-0.5">
+                    {strings.online} · {humanMode ? strings.teamLabel : strings.subtitle}
+                  </p>
+                </div>
+                <div className="flex items-center shrink-0">
+                  {callHref && (
+                    <a href={callHref} className={headerIcon} aria-label={strings.callUs} title={strings.callUs}>
+                      <Phone className="w-[18px] h-[18px]" />
+                    </a>
+                  )}
+                  {whatsappHref && (
+                    <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className={headerIcon} aria-label={strings.whatsapp} title={strings.whatsapp}>
+                      <FaWhatsapp className="w-[18px] h-[18px]" />
+                    </a>
+                  )}
+                  <button type="button" onClick={() => setOpen(false)} className={headerIcon} aria-label={strings.close} title={strings.close}>
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold leading-tight truncate">{strings.title}</p>
-                <p className="text-xs text-white/80 truncate">{waitingForTeam ? strings.teamLabel : strings.subtitle}</p>
-              </div>
-              {meta?.enabled !== false && (
-                <button type="button" onClick={() => setView(view === "human" ? "chat" : "human")} className="flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2.5 py-1 text-xs font-medium">
-                  <UserRound className="w-3.5 h-3.5" /> <span className="hidden min-[360px]:inline">{strings.talkToTeam}</span>
-                </button>
-              )}
-              <button type="button" onClick={() => setOpen(false)} aria-label={strings.close} className="p-1.5 rounded-full hover:bg-white/20">
-                <X className="w-5 h-5" />
-              </button>
             </div>
 
             {meta?.enabled === false ? (
-              <div className="flex-1 p-5 flex flex-col justify-center gap-4 text-center">
-                <p className="text-sm text-caption">{strings.disabledReply}</p>
-                <div className="flex justify-center">{contactChips}</div>
+              <div className="flex-1 p-6 flex flex-col items-center justify-center gap-4 text-center">
+                <p className="text-sm text-muted">{strings.disabledReply}</p>
+                <div className="flex gap-2">
+                  {callHref && (
+                    <a href={callHref} className={pill}>
+                      <Phone className="w-4 h-4" /> {strings.callUs}
+                    </a>
+                  )}
+                  {whatsappHref && (
+                    <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className={pill}>
+                      <FaWhatsapp className="w-4 h-4 text-green-600" /> {strings.whatsapp}
+                    </a>
+                  )}
+                </div>
               </div>
             ) : (
               <>
-                {banner && <div className="px-4 py-2 text-xs bg-tint text-foreground border-b border-border">{banner}</div>}
+                {banner && (
+                  <div className="shrink-0 flex items-start gap-2 px-4 py-2.5 text-xs bg-tint text-foreground border-b border-border">
+                    <UserRound className="w-3.5 h-3.5 mt-0.5 shrink-0 text-brand-orange" />
+                    <span>{banner}</span>
+                  </div>
+                )}
 
-                <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-3" aria-live="polite">
-                  {meta === null && (
-                    <div className="flex justify-center py-6">
+                <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain px-4 py-5 space-y-4" aria-live="polite">
+                  {meta === null ? (
+                    <div className="flex justify-center py-10">
                       <Loader2 className="w-5 h-5 animate-spin text-caption" />
                     </div>
-                  )}
-                  {meta && (
-                    <Bubble role="ASSISTANT" label={null}>
+                  ) : (
+                    <Bubble role="ASSISTANT" agentName={null}>
                       {meta.welcome}
                     </Bubble>
                   )}
+
+                  {showSuggestions && (
+                    <div className="flex flex-col items-start gap-2 ps-9">
+                      {strings.suggestions.map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => void send(q)}
+                          className="rounded-full border border-accent-border bg-card px-3.5 py-1.5 text-[13px] font-medium text-foreground hover:bg-tint transition-colors text-start"
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {messages.map((m) => (
-                    <Bubble key={m.id} role={m.role} label={m.role === "AGENT" ? `${m.authorName || strings.teamLabel} · ${strings.teamLabel}` : null} pending={m.pending}>
+                    <Bubble key={m.id} role={m.role} agentName={m.role === "AGENT" ? m.authorName || strings.teamLabel : null} pending={m.pending}>
                       <ChatMessageText text={m.content} localePrefix={locale.prefix} />
                     </Bubble>
                   ))}
-                  {sending && !waitingForTeam && (
-                    <div className="text-xs text-caption flex items-center gap-1.5">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> {strings.typing}
+
+                  {sending && !humanMode && <TypingBubble label={strings.typing} />}
+
+                  {view === "chat" && (cta.suggestBooking || (cta.showLeadForm && !leadSent)) && (
+                    <div className="flex flex-wrap gap-2 ps-9">
+                      {cta.suggestBooking && (
+                        <Link href={bookHref} className="inline-flex items-center gap-2 rounded-full bg-gradient-to-br from-brand-orange-deep to-brand-orange text-white px-4 py-2 text-sm font-semibold shadow-sm">
+                          <CalendarDays className="w-4 h-4" /> {strings.bookCall}
+                        </Link>
+                      )}
+                      {cta.showLeadForm && !leadSent && (
+                        <button type="button" onClick={() => setView("lead")} className="inline-flex items-center gap-2 rounded-full border border-accent-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-tint">
+                          {strings.leadFormTitle}
+                        </button>
+                      )}
                     </div>
                   )}
-                  {cta.suggestBooking && view === "chat" && (
-                    <Link href={bookHref} className="inline-flex items-center gap-2 rounded-full bg-gradient-to-br from-brand-orange-deep to-brand-orange text-white px-4 py-2 text-sm font-semibold">
-                      <CalendarDays className="w-4 h-4" /> {strings.bookCall}
-                    </Link>
-                  )}
-                  {cta.showLeadForm && !leadSent && view === "chat" && (
-                    <button type="button" onClick={() => setView("lead")} className="block text-sm font-medium text-brand-orange underline underline-offset-2">
-                      {strings.leadFormTitle}
-                    </button>
-                  )}
-                  {leadSent && <p className="text-xs text-caption">{strings.leadThanks}</p>}
+                  {leadSent && <p className="text-xs text-caption text-center">{strings.leadThanks}</p>}
+
                   {view === "human" && <ChatContactForm variant="human" strings={strings} privacyHref={privacyHref} onSubmit={submitHuman} onCancel={() => setView("chat")} />}
                   {view === "lead" && <ChatContactForm variant="lead" strings={strings} privacyHref={privacyHref} onSubmit={submitLead} onCancel={() => setView("chat")} />}
                 </div>
 
-                <div className="border-t border-border px-3 pt-2.5 pb-3 space-y-2 bg-card">
-                  {sendError && <p className="text-xs text-red-600" role="alert">{sendError}</p>}
-                  <div className="flex items-end gap-2">
+                {/* Composer */}
+                <div className="shrink-0 border-t border-border bg-card px-3 pt-2.5" style={{ paddingBottom: "max(0.625rem, env(safe-area-inset-bottom))" }}>
+                  {showTeamButton && (
+                    <button type="button" onClick={() => setView("human")} className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-xs font-medium text-muted hover:text-foreground hover:border-accent-border transition-colors">
+                      <UserRound className="w-3.5 h-3.5" /> {strings.talkToTeam}
+                    </button>
+                  )}
+                  {sendError && (
+                    <p className="text-xs text-red-600 mb-1.5" role="alert">
+                      {sendError}
+                    </p>
+                  )}
+                  <div className="flex items-end gap-2 rounded-2xl border border-border bg-background ps-3.5 pe-1.5 py-1.5 focus-within:border-accent-border transition-colors">
                     <textarea
                       ref={inputRef}
                       value={input}
-                      onChange={(e) => setInput(e.target.value)}
+                      onChange={(e) => {
+                        setInput(e.target.value);
+                        resizeComposer(e.target);
+                      }}
                       onKeyDown={onKeyDown}
                       rows={1}
                       maxLength={MAX_CHARS + 200}
                       placeholder={strings.placeholder}
                       aria-label={strings.placeholder}
-                      className="flex-1 resize-none max-h-32 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-caption focus:outline-none focus:ring-2 focus:ring-brand-orange/40"
+                      className="flex-1 resize-none bg-transparent py-1.5 text-sm text-foreground placeholder:text-caption focus:outline-none max-h-[120px]"
                     />
-                    <button type="button" onClick={() => void send()} disabled={sending || !input.trim()} aria-label={strings.send} className="shrink-0 w-10 h-10 rounded-xl flex items-center justify-center text-white bg-gradient-to-br from-brand-orange-deep to-brand-orange disabled:opacity-50">
-                      <Send className="w-4 h-4 rtl:-scale-x-100" />
+                    <button
+                      type="button"
+                      onClick={() => void send()}
+                      disabled={sending || !input.trim()}
+                      aria-label={strings.send}
+                      className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-white bg-gradient-to-br from-brand-orange-deep to-brand-orange disabled:opacity-40 transition-opacity"
+                    >
+                      <ArrowUp className="w-4 h-4" />
                     </button>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    {contactChips}
-                    {input.length > 900 ? (
-                      <span className={`text-[11px] ${input.length > MAX_CHARS ? "text-red-600" : "text-caption"}`}>{input.length}/{MAX_CHARS}</span>
-                    ) : (
-                      <span className="text-[10px] text-caption text-end">{strings.aiNote}</span>
-                    )}
-                  </div>
+                  <p className={`mt-1.5 text-[10.5px] text-center ${input.length > MAX_CHARS ? "text-red-600" : "text-caption"}`}>
+                    {input.length > 900 ? `${input.length}/${MAX_CHARS}` : strings.aiNote}
+                  </p>
                 </div>
               </>
             )}
@@ -381,6 +448,7 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
         )}
       </AnimatePresence>
 
+      {/* Launcher: always bottom right, whatever the page direction. */}
       <motion.button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -388,26 +456,70 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
         whileTap={{ scale: 0.95 }}
         aria-label={open ? strings.close : strings.open}
         aria-expanded={open}
-        className={`relative items-center justify-center w-14 h-14 rounded-full bg-gradient-to-br from-brand-orange-deep to-brand-orange text-white shadow-xl shadow-brand-orange/30 hover:shadow-2xl hover:shadow-brand-orange/40 transition-shadow duration-300 ${open ? "hidden sm:flex" : "flex"}`}
+        className={`fixed z-[60] right-5 bottom-5 sm:right-6 sm:bottom-6 items-center justify-center w-14 h-14 rounded-full bg-gradient-to-br from-brand-orange-deep to-brand-orange text-white shadow-lg shadow-black/30 hover:shadow-xl transition-shadow ${open ? "hidden sm:flex" : "flex"}`}
       >
-        {!open && <span className="absolute inset-0 rounded-full bg-brand-orange/40 animate-ping" />}
-        <span className="relative">{open ? <X className="w-6 h-6" /> : <MessageCircle className="w-6 h-6" />}</span>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.span
+            key={open ? "close" : "chat"}
+            initial={{ opacity: 0, rotate: -90, scale: 0.6 }}
+            animate={{ opacity: 1, rotate: 0, scale: 1 }}
+            exit={{ opacity: 0, rotate: 90, scale: 0.6 }}
+            transition={{ duration: 0.15 }}
+            className="flex"
+          >
+            {open ? <X className="w-6 h-6" /> : <MessageCircle className="w-6 h-6" />}
+          </motion.span>
+        </AnimatePresence>
       </motion.button>
+    </>
+  );
+}
+
+function Avatar({ role, agentName }: { role: UiMessage["role"]; agentName: string | null }) {
+  if (role === "AGENT") {
+    return (
+      <span className="shrink-0 w-7 h-7 rounded-full bg-brand-orange text-white text-xs font-semibold flex items-center justify-center" aria-hidden="true">
+        {(agentName || "T").trim().charAt(0).toUpperCase()}
+      </span>
+    );
+  }
+  return (
+    <span className="shrink-0 w-7 h-7 rounded-full bg-gradient-to-br from-brand-orange-deep to-brand-orange text-white flex items-center justify-center" aria-hidden="true">
+      <Sparkles className="w-3.5 h-3.5" />
+    </span>
+  );
+}
+
+function Bubble({ role, agentName, pending, children }: { role: UiMessage["role"]; agentName: string | null; pending?: boolean; children: React.ReactNode }) {
+  if (role === "USER") {
+    return (
+      <div className="flex justify-end">
+        <div dir="auto" className={`max-w-[80%] rounded-2xl rounded-ee-md px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words text-white bg-gradient-to-br from-brand-orange-deep to-brand-orange shadow-sm ${pending ? "opacity-70" : ""}`}>
+          {children}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-end gap-2">
+      <Avatar role={role} agentName={agentName} />
+      <div className="min-w-0 max-w-[80%]">
+        {role === "AGENT" && agentName && <p className="text-[11px] font-medium text-caption mb-1 px-1">{agentName}</p>}
+        <div dir="auto" className={`rounded-2xl rounded-es-md px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground bg-card border shadow-sm ${role === "AGENT" ? "border-accent-border" : "border-border"}`}>{children}</div>
+      </div>
     </div>
   );
 }
 
-function Bubble({ role, label, pending, children }: { role: UiMessage["role"]; label: string | null; pending?: boolean; children: React.ReactNode }) {
-  const mine = role === "USER";
-  const style = mine
-    ? "bg-gradient-to-br from-brand-orange-deep to-brand-orange text-white rounded-ee-sm"
-    : role === "AGENT"
-      ? "bg-card border-2 border-accent-border text-foreground rounded-es-sm"
-      : "bg-card border border-border text-foreground rounded-es-sm";
+function TypingBubble({ label }: { label: string }) {
   return (
-    <div className={`flex flex-col ${mine ? "items-end" : "items-start"}`}>
-      {label && <span className="text-[11px] font-medium text-caption mb-0.5 px-1">{label}</span>}
-      <div className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words ${style} ${pending ? "opacity-70" : ""}`}>{children}</div>
+    <div className="flex items-end gap-2" role="status" aria-label={label}>
+      <Avatar role="ASSISTANT" agentName={null} />
+      <div className="rounded-2xl rounded-es-md bg-card border border-border px-4 py-3 flex gap-1">
+        {[0, 150, 300].map((delay) => (
+          <span key={delay} className="w-1.5 h-1.5 rounded-full bg-caption animate-bounce" style={{ animationDelay: `${delay}ms` }} />
+        ))}
+      </div>
     </div>
   );
 }

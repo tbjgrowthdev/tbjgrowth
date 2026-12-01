@@ -39,6 +39,10 @@ mock.module("@/lib/content-pipeline/providers", {
     },
   },
 });
+let activeConfig: { provider: string; model: string | null } = { provider: "anthropic", model: null };
+mock.module("@/lib/content-pipeline/providers/config", {
+  namedExports: { resolveAiConfig: async () => ({ text: { ...activeConfig, source: "admin" }, image: { provider: "openai", model: null, source: "env" } }) },
+});
 mock.module("@/lib/content-pipeline/ai", {
   namedExports: {
     AiProviderError: FakeAiProviderError,
@@ -203,4 +207,18 @@ test("the chatbot's own provider/model override is used when set", async () => {
   await handleChatTurn(base, NOW);
   assert.deepEqual(builtProviders, [{ name: "openai", model: "gpt-5-mini" }]);
   assert.equal(aiCalls[0].provider.name, "openai");
+});
+
+test("a chatbot provider without a model reuses the AI Provider setting's model for that provider", async () => {
+  activeConfig = { provider: "gemini", model: "gemini-3.5-flash-lite" };
+  enable({ provider: "gemini", model: null });
+  await handleChatTurn(base, NOW);
+  assert.deepEqual(builtProviders, [{ name: "gemini", model: "gemini-3.5-flash-lite" }]);
+});
+
+test("a chatbot provider without a model uses that provider's default when AI Provider is a different one", async () => {
+  activeConfig = { provider: "anthropic", model: "claude-sonnet-5-5" };
+  enable({ provider: "gemini", model: null });
+  await handleChatTurn(base, NOW);
+  assert.deepEqual(builtProviders, [{ name: "gemini", model: null }]);
 });

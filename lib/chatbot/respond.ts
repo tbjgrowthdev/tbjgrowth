@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { callAiForJson, AiProviderError } from "@/lib/content-pipeline/ai";
 import { getActiveProvider, buildTextProvider } from "@/lib/content-pipeline/providers";
+import { resolveAiConfig } from "@/lib/content-pipeline/providers/config";
 import { estimateCostUsd } from "@/lib/content-pipeline/pricing";
 import { scheduleAdminPush } from "@/lib/push/notify";
 import { getLocaleByCode } from "@/lib/i18n";
@@ -30,6 +31,18 @@ export type ChatTurnResult =
 export type ChatTurnInput = { conversationId: string | null; visitorToken: string | null; message: string; locale: string; pagePath: string };
 
 const later = (d: Date, ms: number) => new Date(d.getTime() + ms);
+
+/**
+ * The model for the chatbot's own provider choice. Left blank, it follows
+ * Settings → AI Provider's model when that is the same provider — a
+ * provider's built-in default can be retired upstream (Gemini retired
+ * gemini-2.5-flash for new keys), while the admin's chosen model is known to work.
+ */
+async function chatbotModel(provider: string, model: string | null): Promise<string | null> {
+  if (model) return model;
+  const { text } = await resolveAiConfig();
+  return text.provider === provider ? text.model : null;
+}
 
 export async function handleChatTurn(input: ChatTurnInput, now: Date = new Date()): Promise<ChatTurnResult> {
   const settings = await getChatbotSettings();
@@ -85,7 +98,7 @@ export async function handleChatTurn(input: ChatTurnInput, now: Date = new Date(
   let providerName: string | null = null;
   let providerModel: string | null = null;
   try {
-    const provider = settings.provider ? await buildTextProvider(settings.provider, settings.model) : await getActiveProvider();
+    const provider = settings.provider ? await buildTextProvider(settings.provider, await chatbotModel(settings.provider, settings.model)) : await getActiveProvider();
     providerName = provider.name;
     providerModel = provider.model;
 

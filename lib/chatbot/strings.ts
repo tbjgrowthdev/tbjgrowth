@@ -46,12 +46,14 @@ export type ChatStrings = {
   emailIntro: string;
   emailContinue: string;
   emailFooter: string;
+  online: string;
+  suggestions: string[];
 };
 
 export const CHAT_STRINGS: Record<ChatLanguage, ChatStrings> = {
   en: {
     title: "TBJ Assistant",
-    subtitle: "Usually replies instantly",
+    subtitle: "Replies instantly",
     placeholder: "Type your message…",
     send: "Send",
     open: "Open chat",
@@ -91,10 +93,12 @@ export const CHAT_STRINGS: Record<ChatLanguage, ChatStrings> = {
     emailIntro: "You have a new reply to your chat on our website:",
     emailContinue: "Continue the chat",
     emailFooter: "You're getting this because you asked to talk to our team in the website chat.",
+    online: "Online",
+    suggestions: ["What services do you offer?", "How much does it cost?", "Can I see your results?"],
   },
   bn: {
     title: "TBJ সহকারী",
-    subtitle: "সাধারণত সাথে সাথে উত্তর দেয়",
+    subtitle: "সাথে সাথে উত্তর দেয়",
     placeholder: "আপনার বার্তা লিখুন…",
     send: "পাঠান",
     open: "চ্যাট খুলুন",
@@ -134,10 +138,12 @@ export const CHAT_STRINGS: Record<ChatLanguage, ChatStrings> = {
     emailIntro: "আমাদের ওয়েবসাইটের চ্যাটে আপনার জন্য নতুন উত্তর এসেছে:",
     emailContinue: "চ্যাট চালিয়ে যান",
     emailFooter: "ওয়েবসাইটের চ্যাটে টিমের সাথে কথা বলতে চেয়েছিলেন বলে এই email পাচ্ছেন।",
+    online: "অনলাইন",
+    suggestions: ["আপনারা কী কী সার্ভিস দেন?", "খরচ কেমন পড়বে?", "আপনাদের কাজের ফলাফল দেখাবেন?"],
   },
   ar: {
     title: "مساعد TBJ",
-    subtitle: "يرد عادةً فورًا",
+    subtitle: "يرد فورًا",
     placeholder: "اكتب رسالتك…",
     send: "إرسال",
     open: "افتح المحادثة",
@@ -177,6 +183,8 @@ export const CHAT_STRINGS: Record<ChatLanguage, ChatStrings> = {
     emailIntro: "لديك رد جديد على محادثتك في موقعنا:",
     emailContinue: "تابع المحادثة",
     emailFooter: "تصلك هذه الرسالة لأنك طلبت التحدث مع فريقنا في محادثة الموقع.",
+    online: "متصل",
+    suggestions: ["ما الخدمات التي تقدمونها؟", "كم التكلفة؟", "هل يمكنني رؤية نتائجكم؟"],
   },
 };
 
