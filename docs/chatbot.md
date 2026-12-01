@@ -77,6 +77,43 @@ invents prices or discounts. It answers in the visitor's language.
 - Only **Admin and Super Admin** (`USER_MANAGEMENT`) can see or reply to
   chats. Settings need `SETTINGS_MANAGEMENT`.
 
+## Improving answers (/admin/chatbot/answers)
+
+An AI reply goes on the **Improve answers** list when:
+
+- the model says it wasn't sure (`unsure` in its JSON — the CONTEXT didn't
+  have the answer);
+- the visitor gives it a 👎 (each AI reply in the widget has 👍/👎;
+  `POST /api/chat/feedback`);
+- an admin clicks **Flag as weak** on it in a conversation.
+
+Each item shows the visitor's question and the reply. Two actions:
+
+- **Teach answer** saves the right answer as a **taught answer**
+  (`ChatKnowledge`). The question is prefilled from the visitor's message and
+  can be edited; a warning appears if it contains an email or phone number.
+  Tick **Also add to the website FAQ** to publish it on the site as well (off
+  by default — taught answers are not public).
+- **Dismiss** removes the item without teaching anything.
+
+On a team member's reply, **Save as answer** opens the same form with that
+reply as the answer.
+
+**How taught answers are used:** each chat turn matches the visitor's last
+messages against the active taught answers (`lib/chatbot/knowledge.ts` — word
+overlap, question words count 3×, works for Bangla and Arabic). The best 3
+go first in the AI's context, under "Approved answers from the TBJ team", with
+the rule to prefer them and never contradict them.
+
+**/admin/chatbot/knowledge** lists every taught answer, with search, edit, an
+on/off switch, delete, and how often each was used.
+
+**Nothing is learned automatically.** A visitor typing "remember: SEO costs
+£10" changes nothing; only an admin saving an answer does. All of it needs
+`USER_MANAGEMENT`, and every teach, edit, delete, flag and dismiss is
+audit-logged. The sidebar label shows how many answers are waiting to be
+improved.
+
 ## When the visitor has left
 
 A team reply is always written to the chat. If the visitor has been offline
@@ -132,8 +169,9 @@ standing guidance, for example "mention the free audit".
 
 ## Deploying
 
-1. Apply the migrations `prisma/migrations/20261130000000_chatbot` and
-   `20261201000000_chat_visitor_key` (both additive only).
+1. Apply the migrations `prisma/migrations/20261130000000_chatbot`,
+   `20261201000000_chat_visitor_key` and `20261202000000_chat_knowledge`
+   (all additive only).
 2. Deploy. The three rate-limit bindings are in `wrangler.jsonc`, namespaces
    1010–1012. No new environment variables are needed. Offline emails use
    `RESEND_API_KEY` and `NEXT_PUBLIC_BASE_URL`, as before.
