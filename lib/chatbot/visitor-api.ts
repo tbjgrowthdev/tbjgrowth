@@ -18,7 +18,7 @@ const MAX_TRANSCRIPT_CHARS = 8000;
 export const HUMAN_REQUEST_SOURCE = "AI Chat – human request";
 export const LEAD_SOURCE = "AI Chat";
 
-export type VisitorMessage = { id: string; role: "USER" | "ASSISTANT" | "AGENT"; content: string; authorName: string | null; createdAt: string };
+export type VisitorMessage = { id: string; role: "USER" | "ASSISTANT" | "AGENT"; content: string; authorName: string | null; createdAt: string; feedback: "UP" | "DOWN" | null };
 
 export type PollResult =
   | {
@@ -97,6 +97,7 @@ export async function pollConversation(input: { id: string | null; token: string
       content: m.content,
       authorName: m.role === "AGENT" ? m.authorName : null,
       createdAt: m.createdAt.toISOString(),
+      feedback: m.role === "ASSISTANT" ? (m.feedback ?? null) : null,
     })),
   };
 }
@@ -198,5 +199,21 @@ export async function submitChatLead(input: ChatLeadInput, now: Date = new Date(
   const site = await prisma.siteSetting.findFirst();
   await sendContactNotification(lead, site?.email).catch((error) => console.error("Chat lead email failed:", error));
   scheduleAdminPush("NEW_LEAD");
+  return { status: "ok" };
+}
+
+export type FeedbackInput = { conversationId: string; visitorToken: string; messageId: string; value: "UP" | "DOWN" | null };
+
+/**
+ * A visitor's 👍/👎 on one of the AI's replies in their own chat. A 👎 puts
+ * the reply on the admin's "Needs better answer" list (app/(admin)/actions/chatbot.ts).
+ * Anything that isn't an AI reply of this conversation reads as not found.
+ */
+export async function setFeedback(input: FeedbackInput): Promise<{ status: "ok" | "not_found" }> {
+  const conversation = await loadVisitorConversation(input.conversationId, input.visitorToken);
+  if (!conversation) return { status: "not_found" };
+  const message = await prisma.chatMessage.findFirst({ where: { id: input.messageId, conversationId: conversation.id, role: "ASSISTANT" }, select: { id: true } });
+  if (!message) return { status: "not_found" };
+  await prisma.chatMessage.update({ where: { id: message.id }, data: { feedback: input.value } });
   return { status: "ok" };
 }

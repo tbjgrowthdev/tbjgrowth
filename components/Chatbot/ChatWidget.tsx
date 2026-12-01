@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUp, CalendarDays, Loader2, MessageCircle, Phone, Sparkles, UserRound, X } from "lucide-react";
+import { ArrowUp, CalendarDays, Loader2, MessageCircle, Phone, Sparkles, ThumbsDown, ThumbsUp, UserRound, X } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import type { LocaleConfig } from "@/lib/i18n";
 import { withLocalePrefix } from "@/lib/i18n";
@@ -28,6 +28,7 @@ type UiMessage = {
   authorName: string | null;
   createdAt: string;
   pending?: boolean;
+  feedback?: "UP" | "DOWN" | null;
 };
 
 type Meta = {
@@ -238,6 +239,25 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
     }
   };
 
+  /** 👍/👎 on an AI reply: optimistic, reverted if the server refuses. */
+  const rate = async (messageId: string, current: UiMessage["feedback"], value: "UP" | "DOWN") => {
+    const s = sessionRef.current;
+    if (!s) return;
+    const next = current === value ? null : value;
+    const setLocal = (fb: UiMessage["feedback"]) => setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, feedback: fb } : m)));
+    setLocal(next);
+    try {
+      const res = await fetch("/api/chat/feedback", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ conversationId: s.id, visitorToken: s.token, messageId, value: next }),
+      });
+      if (!res.ok) setLocal(current ?? null);
+    } catch {
+      setLocal(current ?? null);
+    }
+  };
+
   const submitHuman = async (v: ContactFormValues) => {
     const s = sessionRef.current;
     try {
@@ -399,7 +419,17 @@ export default function ChatWidget({ locale, phone }: { locale: Pick<LocaleConfi
                   )}
 
                   {messages.map((m) => (
-                    <Bubble key={m.id} role={m.role} agentName={m.role === "AGENT" ? m.authorName || strings.teamLabel : null} pending={m.pending}>
+                    <Bubble
+                      key={m.id}
+                      role={m.role}
+                      agentName={m.role === "AGENT" ? m.authorName || strings.teamLabel : null}
+                      pending={m.pending}
+                      footer={
+                        m.role === "ASSISTANT" && !m.id.startsWith("local-") ? (
+                          <Thumbs value={m.feedback ?? null} labels={[strings.helpful, strings.notHelpful]} onRate={(v) => void rate(m.id, m.feedback ?? null, v)} />
+                        ) : null
+                      }
+                    >
                       <ChatMessageText text={m.content} localePrefix={locale.prefix} />
                     </Bubble>
                   ))}
@@ -515,7 +545,7 @@ function Avatar({ role, agentName }: { role: UiMessage["role"]; agentName: strin
   );
 }
 
-function Bubble({ role, agentName, pending, children }: { role: UiMessage["role"]; agentName: string | null; pending?: boolean; children: React.ReactNode }) {
+function Bubble({ role, agentName, pending, footer, children }: { role: UiMessage["role"]; agentName: string | null; pending?: boolean; footer?: React.ReactNode; children: React.ReactNode }) {
   if (role === "USER") {
     return (
       <div className="flex justify-end">
@@ -531,6 +561,7 @@ function Bubble({ role, agentName, pending, children }: { role: UiMessage["role"
       <div className="min-w-0 max-w-[80%]">
         {role === "AGENT" && agentName && <p className="text-[11px] font-medium text-caption mb-1 px-1">{agentName}</p>}
         <div dir="auto" className={`rounded-2xl rounded-es-md px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground bg-card border shadow-sm ${role === "AGENT" ? "border-accent-border" : "border-border"}`}>{children}</div>
+        {footer}
       </div>
     </div>
   );
@@ -545,6 +576,27 @@ function TypingBubble({ label }: { label: string }) {
           <span key={delay} className="w-1.5 h-1.5 rounded-full bg-caption animate-bounce" style={{ animationDelay: `${delay}ms` }} />
         ))}
       </div>
+    </div>
+  );
+}
+
+function Thumbs({ value, labels, onRate }: { value: "UP" | "DOWN" | null; labels: [string, string]; onRate: (v: "UP" | "DOWN") => void }) {
+  const button = (v: "UP" | "DOWN", label: string, Icon: typeof ThumbsUp) => (
+    <button
+      type="button"
+      onClick={() => onRate(v)}
+      aria-label={label}
+      aria-pressed={value === v}
+      title={label}
+      className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${value === v ? "text-brand-orange bg-tint" : "text-caption hover:text-foreground"}`}
+    >
+      <Icon className="w-3.5 h-3.5" fill={value === v ? "currentColor" : "none"} />
+    </button>
+  );
+  return (
+    <div className="flex gap-0.5 mt-1 ps-1">
+      {button("UP", labels[0], ThumbsUp)}
+      {button("DOWN", labels[1], ThumbsDown)}
     </div>
   );
 }

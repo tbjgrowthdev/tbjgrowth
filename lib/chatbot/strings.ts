@@ -48,6 +48,8 @@ export type ChatStrings = {
   emailFooter: string;
   online: string;
   suggestions: string[];
+  helpful: string;
+  notHelpful: string;
 };
 
 export const CHAT_STRINGS: Record<ChatLanguage, ChatStrings> = {
@@ -95,6 +97,8 @@ export const CHAT_STRINGS: Record<ChatLanguage, ChatStrings> = {
     emailFooter: "You're getting this because you asked to talk to our team in the website chat.",
     online: "Online",
     suggestions: ["What services do you offer?", "How much does it cost?", "Can I see your results?"],
+    helpful: "Helpful",
+    notHelpful: "Not helpful",
   },
   bn: {
     title: "TBJ সহকারী",
@@ -140,6 +144,8 @@ export const CHAT_STRINGS: Record<ChatLanguage, ChatStrings> = {
     emailFooter: "ওয়েবসাইটের চ্যাটে টিমের সাথে কথা বলতে চেয়েছিলেন বলে এই email পাচ্ছেন।",
     online: "অনলাইন",
     suggestions: ["আপনারা কী কী সার্ভিস দেন?", "খরচ কেমন পড়বে?", "আপনাদের কাজের ফলাফল দেখাবেন?"],
+    helpful: "উপকারী",
+    notHelpful: "উপকারী নয়",
   },
   ar: {
     title: "مساعد TBJ",
@@ -185,6 +191,8 @@ export const CHAT_STRINGS: Record<ChatLanguage, ChatStrings> = {
     emailFooter: "تصلك هذه الرسالة لأنك طلبت التحدث مع فريقنا في محادثة الموقع.",
     online: "متصل",
     suggestions: ["ما الخدمات التي تقدمونها؟", "كم التكلفة؟", "هل يمكنني رؤية نتائجكم؟"],
+    helpful: "مفيد",
+    notHelpful: "غير مفيد",
   },
 };
 

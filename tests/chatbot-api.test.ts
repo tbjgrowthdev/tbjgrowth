@@ -234,3 +234,37 @@ test("POST /api/chat/human: 429 when the daily contact limit is reached", async 
   const res = await humanRoute.POST(post("http://localhost/api/chat/human", { email: "spam@x.co", locale: "en-GB", pagePath: "/" }));
   assert.equal(res.status, 429);
 });
+
+const { setFeedback } = await import("@/lib/chatbot/visitor-api");
+const feedbackRoute = await import("@/app/api/chat/feedback/route");
+
+test("feedback: DOWN is stored on the visitor's own AI reply, and null clears it", async () => {
+  enable();
+  seed();
+  msg("m1", "ASSISTANT", "answer", 10);
+  assert.deepEqual(await setFeedback({ conversationId: "c1", visitorToken: "tok-1", messageId: "m1", value: "DOWN" }), { status: "ok" });
+  assert.equal(t().chatMessage[0].feedback, "DOWN");
+  await setFeedback({ conversationId: "c1", visitorToken: "tok-1", messageId: "m1", value: null });
+  assert.equal(t().chatMessage[0].feedback, null);
+});
+
+test("feedback: only AI replies of this chat, with the right token", async () => {
+  enable();
+  seed();
+  msg("m1", "USER", "q", 10);
+  msg("m2", "ASSISTANT", "a", 9);
+  t().chatMessage.push({ id: "other", conversationId: "c2", role: "ASSISTANT", content: "x", createdAt: NOW });
+  assert.equal((await setFeedback({ conversationId: "c1", visitorToken: "tok-1", messageId: "m1", value: "UP" })).status, "not_found");
+  assert.equal((await setFeedback({ conversationId: "c1", visitorToken: "bad", messageId: "m2", value: "UP" })).status, "not_found");
+  assert.equal((await setFeedback({ conversationId: "c1", visitorToken: "tok-1", messageId: "other", value: "UP" })).status, "not_found");
+  assert.equal(t().chatMessage.find((m) => m.id === "other")?.feedback, undefined);
+});
+
+test("POST /api/chat/feedback: 200 ok, 404 not found, 400 bad value", async () => {
+  enable();
+  seed();
+  msg("m1", "ASSISTANT", "a", 9);
+  assert.equal((await feedbackRoute.POST(post("http://localhost/api/chat/feedback", { conversationId: "c1", visitorToken: "tok-1", messageId: "m1", value: "UP" }))).status, 200);
+  assert.equal((await feedbackRoute.POST(post("http://localhost/api/chat/feedback", { conversationId: "c1", visitorToken: "nope", messageId: "m1", value: "UP" }))).status, 404);
+  assert.equal((await feedbackRoute.POST(post("http://localhost/api/chat/feedback", { conversationId: "c1", visitorToken: "tok-1", messageId: "m1", value: "MEH" }))).status, 400);
+});
