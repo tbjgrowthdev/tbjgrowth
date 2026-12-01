@@ -12,6 +12,7 @@ import { buildChatSystemPrompt, buildTranscriptPrompt, normalizeModelReply, type
 import { isWithinOfficeHours, shouldAutoHandBack } from "./availability";
 import { loadVisitorConversation, newVisitorToken } from "./visitor-auth";
 import { visitorAiRepliesExhausted, visitorConversationsExhausted } from "./limits";
+import { findKnowledge, markKnowledgeUsed } from "./knowledge";
 
 // One visitor message, start to finish. In AI mode it gets a grounded AI
 // reply; in HUMAN mode (an admin took the chat over) it is only stored and the
@@ -109,7 +110,8 @@ export async function handleChatTurn(input: ChatTurnInput, now: Date = new Date(
     providerName = provider.name;
     providerModel = provider.model;
 
-    const grounding = await gatherChatGrounding(recentVisitorText, input.locale, settings.extraInstructions);
+    const knowledge = await findKnowledge(recentVisitorText).catch(() => []);
+    const grounding = await gatherChatGrounding(recentVisitorText, input.locale, settings.extraInstructions, knowledge);
     const system = buildChatSystemPrompt(grounding, {
       localeCode: input.locale,
       pagePath: input.pagePath,
@@ -128,7 +130,8 @@ export async function handleChatTurn(input: ChatTurnInput, now: Date = new Date(
       return { status: "error", ...ids, reply: strings.errorReply };
     }
 
-    await prisma.chatMessage.create({ data: { conversationId: conversation.id, role: "ASSISTANT", content: reply.reply, createdAt: later(now, 2), ...tokens } });
+    await prisma.chatMessage.create({ data: { conversationId: conversation.id, role: "ASSISTANT", content: reply.reply, unsure: reply.unsure, createdAt: later(now, 2), ...tokens } });
+    if (knowledge.length) await markKnowledgeUsed(knowledge.map((k) => k.id), now).catch(() => {});
     return { status: "ok", ...ids, reply: reply.reply, showLeadForm: reply.showLeadForm, suggestBooking: reply.suggestBooking, requestHuman: reply.requestHuman, mode: "AI" };
   } catch (error) {
     const usage = error instanceof AiProviderError ? error.usage : undefined;

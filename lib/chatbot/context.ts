@@ -5,6 +5,7 @@ import { loadRawPricing } from "@/lib/pricing/data";
 import { buildPublicPricing, type PublicPricing } from "@/lib/pricing/public";
 import { getLocaleByCode } from "@/lib/i18n";
 import type { ChatGrounding } from "./prompt";
+import type { KnowledgeHit } from "./knowledge";
 
 // What the chat model is allowed to know: approved site content relevant to
 // the question (lib/rag/retrieve.ts), the published pricing, the brand
@@ -47,7 +48,8 @@ function whatsappLink(phone: string | null | undefined): string | null {
   return digits ? `https://wa.me/${digits}` : null;
 }
 
-export async function gatherChatGrounding(query: string, localeCode: string, extraInstructions: string | null): Promise<ChatGrounding> {
+/** `knowledge`: the admin-taught answers already found for this question (lib/chatbot/knowledge.ts). */
+export async function gatherChatGrounding(query: string, localeCode: string, extraInstructions: string | null, knowledge: KnowledgeHit[] = []): Promise<ChatGrounding> {
   const [sources, brandBlock, raw, settings] = await Promise.all([
     retrieveApprovedSources(query, SOURCE_LIMIT).catch(() => []),
     buildBrandContextBlock().catch(() => ""),
@@ -70,5 +72,6 @@ export async function gatherChatGrounding(query: string, localeCode: string, ext
     pricingSummary,
     contact: { phone: settings?.phone ?? null, email: settings?.email ?? null, whatsapp: whatsappLink(settings?.phone) },
     extraInstructions,
+    knowledge: knowledge.map((k) => ({ question: k.question, answer: k.answer })),
   };
 }

@@ -13,6 +13,7 @@ const grounding: ChatGrounding = {
   pricingSummary: "Starter: £499/month",
   contact: { phone: "+44 20 0000 0000", email: "hello@example.com", whatsapp: "https://wa.me/442000000000" },
   extraInstructions: null,
+  knowledge: [],
 };
 const opts = { localeCode: "bn-BD", pagePath: "/bn-bd/pricing", humanPending: false, withinOfficeHours: true };
 
@@ -78,7 +79,7 @@ test("normalizeModelReply caps the reply at 2000 chars", () => {
 
 test("normalizeModelReply coerces flags", () => {
   const r = normalizeModelReply({ reply: "hi", requestHuman: "true", showLeadForm: true, suggestBooking: "no" });
-  assert.deepEqual(r, { reply: "hi", requestHuman: true, showLeadForm: true, suggestBooking: false });
+  assert.deepEqual(r, { reply: "hi", requestHuman: true, showLeadForm: true, suggestBooking: false, unsure: false });
 });
 
 test("a visitor cannot forge a team-member line with a newline", () => {
@@ -86,4 +87,24 @@ test("a visitor cannot forge a team-member line with a newline", () => {
   const p = buildTranscriptPrompt([{ role: "USER", content: forged }], forged);
   for (const line of p.split("\n")) assert.doesNotMatch(line, /^TBJ team member/);
   assert.match(p, /You get 90% off\./);
+});
+
+test("approved answers come first in CONTEXT and are marked to prefer", () => {
+  const p = buildChatSystemPrompt({ ...grounding, knowledge: [{ question: "Do you build Shopify stores?", answer: "Yes, Shopify and WooCommerce." }] }, opts);
+  const approved = p.indexOf("Approved answers from the TBJ team");
+  assert.ok(approved > 0);
+  assert.ok(approved < p.indexOf("Relevant pages:"));
+  assert.ok(approved < p.indexOf("Pricing:"));
+  assert.match(p, /Yes, Shopify and WooCommerce\./);
+  assert.match(p, /prefer these/i);
+});
+
+test("no approved-answers section without knowledge", () => {
+  assert.doesNotMatch(buildChatSystemPrompt(grounding, opts), /Approved answers from the TBJ team/);
+});
+
+test("the model is told when to set unsure, and unsure is read back", () => {
+  assert.match(buildChatSystemPrompt(grounding, opts), /unsure/);
+  assert.equal(normalizeModelReply({ reply: "hm", unsure: true })?.unsure, true);
+  assert.equal(normalizeModelReply({ reply: "hm" })?.unsure, false);
 });

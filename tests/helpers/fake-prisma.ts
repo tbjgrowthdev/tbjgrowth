@@ -424,4 +424,6 @@ export const CHAT_SCHEMA: Schema = {
   },
   siteSetting: {},
   formSubmission: {},
+  chatKnowledge: {},
+  faq: {},
 };
