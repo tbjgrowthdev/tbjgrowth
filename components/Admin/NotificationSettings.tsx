@@ -6,12 +6,14 @@ import { Bell } from "lucide-react";
 import { setPushPreference } from "@/app/(admin)/actions/push";
 import { withToast } from "@/lib/admin/toast";
 
-type Preference = { event: "NEW_LEAD" | "NEW_BOOKING" | "CONTENT_AWAITING_APPROVAL"; enabled: boolean };
+type Preference = { event: "NEW_LEAD" | "NEW_BOOKING" | "CONTENT_AWAITING_APPROVAL" | "CHAT_NEEDS_HUMAN" | "CHAT_NEW_MESSAGE"; enabled: boolean };
 
 const LABELS: Record<Preference["event"], { title: string; hint: string }> = {
   NEW_LEAD: { title: "New leads", hint: "Someone sends the contact form." },
   NEW_BOOKING: { title: "New bookings", hint: "Someone books a call." },
   CONTENT_AWAITING_APPROVAL: { title: "Content awaiting approval", hint: "A post is submitted for review." },
+  CHAT_NEEDS_HUMAN: { title: "Chat: visitor wants the team", hint: "A website visitor asks to talk to a person." },
+  CHAT_NEW_MESSAGE: { title: "Chat: new message", hint: "A visitor replies in a chat you took over." },
 };
 
 // Profile → Notifications. Only lists the events this user's role can get

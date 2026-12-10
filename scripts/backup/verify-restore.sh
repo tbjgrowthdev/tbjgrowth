@@ -47,7 +47,11 @@ for i in $(seq 1 10); do
   sleep 3
 done
 
-pg_restore --no-owner --no-privileges -d "${RESTORE_URL}" "${DUMP_FILE}"
+# A Neon branch is a copy-on-write clone of its parent, so it already holds
+# every table and row. Restoring on top of that fails with "already exists"
+# errors, so --clean --if-exists drops each object first and recreates it
+# from the dump. This only ever touches the throwaway verification branch.
+pg_restore --clean --if-exists --no-owner --no-privileges -d "${RESTORE_URL}" "${DUMP_FILE}"
 RESTORE_EXIT=$?
 if [ ${RESTORE_EXIT} -ne 0 ]; then
   echo "ERROR=pg_restore into verification branch failed (exit ${RESTORE_EXIT})" >&2
@@ -62,8 +66,22 @@ fi
 SOURCE_COUNT=$(psql "${DATABASE_URL_DIRECT}" -t -A -c 'SELECT count(*) FROM "Post";' 2>/dev/null | tr -d '[:space:]')
 RESTORED_COUNT=$(psql "${RESTORE_URL}" -t -A -c 'SELECT count(*) FROM "Post";' 2>/dev/null | tr -d '[:space:]')
 
-if [ -z "${SOURCE_COUNT}" ] || [ -z "${RESTORED_COUNT}" ] || [ "${SOURCE_COUNT}" != "${RESTORED_COUNT}" ]; then
-  echo "ERROR=row count mismatch after restore (source Post count=${SOURCE_COUNT}, restored=${RESTORED_COUNT})" >&2
+if ! [[ "${SOURCE_COUNT}" =~ ^[0-9]+$ ]] || ! [[ "${RESTORED_COUNT}" =~ ^[0-9]+$ ]]; then
+  echo "ERROR=could not read Post row counts (source=${SOURCE_COUNT}, restored=${RESTORED_COUNT})" >&2
+  echo "VERIFIED=false"
+  exit 1
+fi
+
+# The live count is read after the dump was taken, so posts written or
+# deleted in between can make it differ slightly. Allow 2% (at least 5 rows);
+# an empty or truncated dump is still far outside that.
+DIFF=$(( SOURCE_COUNT - RESTORED_COUNT ))
+DIFF=${DIFF#-}
+TOLERANCE=$(( SOURCE_COUNT * 2 / 100 ))
+[ "${TOLERANCE}" -lt 5 ] && TOLERANCE=5
+
+if { [ "${SOURCE_COUNT}" -gt 0 ] && [ "${RESTORED_COUNT}" -eq 0 ]; } || [ "${DIFF}" -gt "${TOLERANCE}" ]; then
+  echo "ERROR=row count mismatch after restore (source Post count=${SOURCE_COUNT}, restored=${RESTORED_COUNT}, allowed difference=${TOLERANCE})" >&2
   echo "VERIFIED=false"
   exit 1
 fi

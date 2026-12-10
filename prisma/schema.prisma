@@ -131,6 +131,8 @@ enum PushEvent {
   CLIENT_INVOICE_DUE
   CLIENT_INVOICE_OVERDUE
   CLIENT_MEETING_REMINDER
+  CHAT_NEEDS_HUMAN
+  CHAT_NEW_MESSAGE
 }
 
 // One row per app install that registered for push. Tied to the AdminSession
@@ -547,6 +549,131 @@ model AiSettings {
   imageModel    String?
   updatedById   String?
   updatedAt     DateTime @updatedAt
+}
+
+// ------------------------------------------------------
+// AI Chat Assistant (lib/chatbot, docs/chatbot.md)
+// ------------------------------------------------------
+
+// Single row, id "global". Off until an admin enables it. provider/model
+// null = use the content pipeline's active provider (AiSettings / env).
+model ChatbotSettings {
+  id                String   @id @default("global")
+  enabled           Boolean  @default(false)
+  provider          String?
+  model             String?
+  welcomeEn         String?  @db.Text
+  welcomeBn         String?  @db.Text
+  welcomeAr         String?  @db.Text
+  extraInstructions String?  @db.Text
+  dailyMessageCap   Int      @default(500)
+  // Office hours for the "talk to our team" flow. officeDays: 0 = Sunday.
+  officeTimezone    String   @default("Asia/Dhaka")
+  officeDays        Int[]    @default([0, 1, 2, 3, 4])
+  officeStart       String   @default("10:00")
+  officeEnd         String   @default("18:00")
+  // A HUMAN-mode chat with no team message for this long goes back to the AI.
+  handbackMinutes   Int      @default(30)
+  updatedById       String?
+  updatedAt         DateTime @updatedAt
+}
+
+enum ChatMode {
+  AI
+  HUMAN
+}
+
+enum ChatRole {
+  USER
+  ASSISTANT
+  AGENT
+}
+
+// One visitor chat. visitorToken is the visitor's secret: every visitor API
+// call needs id + token, so a guessed id alone reads nothing. No IP stored.
+model ChatConversation {
+  id                String        @id @default(cuid())
+  visitorToken      String        @unique
+  // Keyed hash of IP + UTC day (lib/chatbot/visitor-key.ts), for per-visitor
+  // daily limits. Never the IP itself; changes every day.
+  visitorKey        String?
+  locale            String
+  pagePath          String
+  mode              ChatMode      @default(AI)
+  needsHuman        Boolean       @default(false)
+  humanRequestedAt  DateTime?
+  humanSince        DateTime?
+  assignedAdminId   String?
+  assignedAdminName String?
+  visitorEmail      String?
+  visitorName       String?
+  leadId            String?
+  lastVisitorSeenAt DateTime?
+  lastVisitorMsgAt  DateTime?
+  lastAgentMsgAt    DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  messages          ChatMessage[]
+
+  @@index([updatedAt])
+  @@index([needsHuman, mode])
+  @@index([visitorKey, createdAt])
+}
+
+model ChatMessage {
+  id              String           @id @default(cuid())
+  conversationId  String
+  conversation    ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role            ChatRole
+  content         String           @db.Text
+  authorName      String? // AGENT only, snapshot like AuditLog
+  authorId        String?
+  provider        String?
+  model           String?
+  inputTokens     Int?
+  outputTokens    Int?
+  costUsd         Float?
+  error           String?          @db.Text
+  seenByVisitorAt DateTime?
+  emailedAt       DateTime?
+  // Answer learning (docs/chatbot.md "Improving answers"): the model said it
+  // wasn't sure, the visitor's thumbs, an admin flag, and when the resulting
+  // "needs better answer" item was taught or dismissed.
+  unsure          Boolean          @default(false)
+  feedback        ChatFeedback?
+  flaggedAt       DateTime?
+  gapResolvedAt   DateTime?
+  knowledgeId     String?
+  createdAt       DateTime         @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([role, createdAt])
+  @@index([role, gapResolvedAt, createdAt])
+}
+
+enum ChatFeedback {
+  UP
+  DOWN
+}
+
+// An admin-approved answer the chat AI retrieves for matching questions
+// (lib/chatbot/knowledge.ts) and puts first in its context. Never written
+// from visitor or model text without an admin saving it.
+model ChatKnowledge {
+  id              String    @id @default(cuid())
+  question        String    @db.Text
+  answer          String    @db.Text
+  isActive        Boolean   @default(true)
+  usedCount       Int       @default(0)
+  lastUsedAt      DateTime?
+  sourceMessageId String?
+  faqId           String?
+  createdById     String?
+  createdByName   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([isActive])
 }
 
 enum PromptCategory {

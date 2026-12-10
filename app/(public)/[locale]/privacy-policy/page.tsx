@@ -9,7 +9,7 @@ import { resolveRouteLocale } from "@/lib/i18n";
 // added. An admin can override title/meta via a Page with slug "privacy-policy".
 export const revalidate = 3600;
 
-const EFFECTIVE_DATE = "19 November 2026";
+const EFFECTIVE_DATE = "1 December 2026";
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
   const { locale: localeParam } = await params;
@@ -53,6 +53,13 @@ export default async function PrivacyPolicyPage() {
             <strong>Newsletter:</strong> your email address and the page you signed up from. You can unsubscribe from any newsletter email.
           </li>
           <li>
+            <strong>Website chat:</strong> the messages you send in the chat on our website, the page you started it from and your
+            language. If you ask to talk to our team or to be contacted, also the email (and optionally name and phone) you give us, so
+            we can reply there if you leave the page. An AI assistant answers chat messages using information about our own services;
+            our team can read the conversation and reply in person. To stop the chat being abused, we count messages per visitor using a
+            one-way code made from your IP address that changes every day; we never store the IP address itself for the chat.
+          </li>
+          <li>
             <strong>Cookie choices:</strong> your cookie preferences are stored in your own browser so we don&apos;t ask again.
           </li>
           <li>
@@ -72,7 +79,7 @@ export default async function PrivacyPolicyPage() {
 
         <h2>How we use it</h2>
         <p>
-          To answer enquiries, run the calls you book, send the newsletter you asked for, keep the site and apps secure, and improve
+          To answer enquiries and chat messages, run the calls you book, send the newsletter you asked for, keep the site and apps secure, and improve
           performance. We do not sell your personal information.
         </p>
 
@@ -84,12 +91,18 @@ export default async function PrivacyPolicyPage() {
           <li>Resend: sending emails (enquiry notifications, replies, newsletters).</li>
           <li>Cloudinary: storing and serving images.</li>
           <li>Google Firebase Cloud Messaging: delivering notifications to the TBJ Admin app.</li>
+          <li>
+            An AI model provider (currently Google Gemini; we may use OpenAI or Anthropic instead): generating the website chat&apos;s
+            replies. It receives your chat messages and the relevant information from our website, not your email or phone.
+          </li>
         </ul>
 
         <h2>How long we keep it</h2>
         <p>
           Enquiries and bookings are kept for as long as we need them to work with you and for our business records. Newsletter
-          addresses are kept until you unsubscribe. Technical logs and performance data are deleted automatically on a rolling schedule.
+          addresses are kept until you unsubscribe. Website chat conversations are deleted automatically 90 days after the last
+          message (a request to talk to our team or to be contacted is also saved as an enquiry). Technical logs and performance data
+          are deleted automatically on a rolling schedule.
         </p>
 
         <h2>Your choices and rights</h2>

@@ -1,5 +1,5 @@
 import { getActiveProvider, AiProviderError } from "./providers";
-import type { AiUsage } from "./providers/types";
+import type { AiProvider, AiUsage } from "./providers/types";
 
 export { AiProviderError };
 export type { AiUsage };
@@ -23,8 +23,10 @@ export type { AiUsage };
  * the parse error, and this is far cheaper than failing the whole
  * pipeline stage over a stray markdown code-fence.
  */
-export async function callAiForJson<T>(system: string, userPrompt: string, maxTokens = 4096): Promise<{ data: T; usage: AiUsage }> {
-  const provider = await getActiveProvider();
+export async function callAiForJson<T>(system: string, userPrompt: string, maxTokens = 4096, providerOverride?: AiProvider): Promise<{ data: T; usage: AiUsage }> {
+  // providerOverride: a caller with its own provider/model selection (the
+  // website chat, lib/chatbot) — everything else uses the active provider.
+  const provider = providerOverride ?? (await getActiveProvider());
 
   const first = await provider.complete(system, userPrompt, maxTokens);
   const parsed = tryParseJson<T>(first.text);

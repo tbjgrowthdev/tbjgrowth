@@ -22,6 +22,16 @@ export const PUSH_MESSAGES: Record<StaffPushEvent, PushMessage> = {
     body: "New content was submitted for review.",
     url: "/admin/posts",
   },
+  CHAT_NEEDS_HUMAN: {
+    title: "A visitor wants to talk to the team",
+    body: "Open the chat inbox to reply.",
+    url: "/admin/chatbot",
+  },
+  CHAT_NEW_MESSAGE: {
+    title: "New chat message",
+    body: "A visitor replied in a chat you took over.",
+    url: "/admin/chatbot",
+  },
 };
 
 // Client Hub push copy (TBJ Growth Tech app), English and Bangla by the

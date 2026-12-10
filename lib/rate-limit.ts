@@ -16,7 +16,10 @@ export type RateLimiterName =
   | "NEWSLETTER_GLOBAL_LIMITER"
   | "LOGIN_IP_LIMITER"
   | "NOT_FOUND_IP_LIMITER"
-  | "NOT_FOUND_GLOBAL_LIMITER";
+  | "NOT_FOUND_GLOBAL_LIMITER"
+  | "CHAT_IP_LIMITER"
+  | "CHAT_POLL_IP_LIMITER"
+  | "CHAT_GLOBAL_LIMITER";
 
 function getLimiter(name: RateLimiterName): RateLimiter | undefined {
   try {

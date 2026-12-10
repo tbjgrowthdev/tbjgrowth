@@ -9,13 +9,15 @@ import type { PushEvent, Role } from "@/lib/generated/prisma/client";
 //   NEW_LEAD                  -> /admin/leads (USER_MANAGEMENT, leads hold client PII)
 //   NEW_BOOKING               -> /admin/booking (every role middleware.ts lets in: not SEO_MANAGER)
 //   CONTENT_AWAITING_APPROVAL -> /admin/posts review (APPROVE)
+//   CHAT_NEEDS_HUMAN          -> /admin/chatbot (USER_MANAGEMENT, chats hold visitor PII)
+//   CHAT_NEW_MESSAGE          -> /admin/chatbot (USER_MANAGEMENT; sent only to the admin who took the chat over)
 // Default on for SUPER_ADMIN, ADMIN, EDITOR; off for SEO_MANAGER and
 // CONTRIBUTOR (spec §9ক). A PushPreference row overrides the default.
 
 // Staff (TBJ Admin) events. The CLIENT_* values of PushEvent go to client users
 // only (lib/push/client-notify.ts) and never through these functions.
-export type StaffPushEvent = Extract<PushEvent, "NEW_LEAD" | "NEW_BOOKING" | "CONTENT_AWAITING_APPROVAL">;
-export const PUSH_EVENTS: StaffPushEvent[] = ["NEW_LEAD", "NEW_BOOKING", "CONTENT_AWAITING_APPROVAL"];
+export type StaffPushEvent = Extract<PushEvent, "NEW_LEAD" | "NEW_BOOKING" | "CONTENT_AWAITING_APPROVAL" | "CHAT_NEEDS_HUMAN" | "CHAT_NEW_MESSAGE">;
+export const PUSH_EVENTS: StaffPushEvent[] = ["NEW_LEAD", "NEW_BOOKING", "CONTENT_AWAITING_APPROVAL", "CHAT_NEEDS_HUMAN", "CHAT_NEW_MESSAGE"];
 
 export function isStaffPushEvent(event: unknown): event is StaffPushEvent {
   return (PUSH_EVENTS as unknown[]).includes(event);
@@ -26,7 +28,7 @@ const DEVICE_MAX_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function eligibleEvents(role: Role | string): StaffPushEvent[] {
   return PUSH_EVENTS.filter((event) => {
-    if (event === "NEW_LEAD") return hasPermission(role, "USER_MANAGEMENT");
+    if (event === "NEW_LEAD" || event === "CHAT_NEEDS_HUMAN" || event === "CHAT_NEW_MESSAGE") return hasPermission(role, "USER_MANAGEMENT");
     if (event === "CONTENT_AWAITING_APPROVAL") return hasPermission(role, "APPROVE");
     // NEW_BOOKING: middleware.ts restricts SEO_MANAGER to the SEO tools.
     return role !== "SEO_MANAGER";
@@ -43,17 +45,18 @@ export function isPushEnabled(role: Role | string, event: PushEvent, preference:
 }
 
 /**
- * FCM tokens that should receive `event`. Also prunes devices not seen for
+ * FCM tokens that should receive `event` (only `opts.userId`'s devices when
+ * given — e.g. the admin who took a chat over). Also prunes devices not seen for
  * 30 days (the app re-registers, refreshing lastSeenAt, every time it opens).
  */
-export async function recipientTokens(event: StaffPushEvent): Promise<string[]> {
+export async function recipientTokens(event: StaffPushEvent, opts: { userId?: string } = {}): Promise<string[]> {
   const cutoff = new Date(Date.now() - DEVICE_MAX_IDLE_MS);
   await prisma.pushDevice.deleteMany({ where: { lastSeenAt: { lt: cutoff } } });
 
   const devices = await prisma.pushDevice.findMany({
     // Logout/revoke already delete the row; the session check is a second guard.
     // userId set = a staff device; client devices (clientUserId) never get staff pushes.
-    where: { lastSeenAt: { gte: cutoff }, userId: { not: null }, adminSession: { revokedAt: null } },
+    where: { lastSeenAt: { gte: cutoff }, userId: opts.userId ?? { not: null }, adminSession: { revokedAt: null } },
     select: {
       token: true,
       user: { select: { role: true, pushPreferences: { where: { event }, select: { enabled: true } } } },

@@ -47,7 +47,7 @@ const NEXT: GateDecision = { kind: "next" };
 const redirect = (to: string): GateDecision => ({ kind: "redirect", to });
 
 const SEO_PREFIXES = ["/admin/redirects", "/admin/seo", "/admin/keywords", "/admin/link-monitor"];
-const ADMIN_ONLY_PREFIXES = ["/admin/settings", "/admin/admins", "/admin/leads", "/admin/subscribers", "/admin/integrations", "/admin/audit-log"];
+const ADMIN_ONLY_PREFIXES = ["/admin/settings", "/admin/admins", "/admin/leads", "/admin/subscribers", "/admin/integrations", "/admin/audit-log", "/admin/chatbot"];
 // Client Hub admin: CLIENT_MANAGEMENT / CLIENT_UPDATES (admins and editors).
 const CLIENT_HUB_PREFIXES = ["/admin/clients"];
 

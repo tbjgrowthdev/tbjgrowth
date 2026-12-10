@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { getCurrentAdmin } from "@/app/(admin)/actions/profile";
-import { LayoutDashboard, Blocks, FileText, FileEdit, LineChart, Settings, Briefcase, BrainCircuit, ShieldAlert, UserCircle, Tag, Folder, Route, Target, CalendarClock, HelpCircle, History, Images, Link2Off, Search as SearchIcon, ArrowDownUp, Languages, Activity, BookOpen, Sparkles, RefreshCw, Lightbulb, Copy, HeartPulse, Globe2, Download, TrendingUp, ClipboardCheck, Unlink, Network, Layers, MapPin, FileStack, FlaskConical, GitCompare, Stethoscope, Plug, Zap, BarChart3, Gauge, Wrench, CircleDollarSign, Handshake, Inbox, MailPlus, Star, Smartphone, Building2 } from "lucide-react";
+import { LayoutDashboard, Blocks, FileText, FileEdit, LineChart, Settings, Briefcase, BrainCircuit, ShieldAlert, UserCircle, Tag, Folder, Route, Target, CalendarClock, HelpCircle, History, Images, Link2Off, Search as SearchIcon, ArrowDownUp, Languages, Activity, BookOpen, Sparkles, RefreshCw, Lightbulb, Copy, HeartPulse, Globe2, Download, TrendingUp, ClipboardCheck, Unlink, Network, Layers, MapPin, FileStack, FlaskConical, GitCompare, Stethoscope, Plug, Zap, BarChart3, Gauge, Wrench, CircleDollarSign, Handshake, Inbox, MailPlus, Star, Smartphone, Building2, MessagesSquare } from "lucide-react";
 import { LogoutButton } from "@/components/Admin/LogoutButton";
 import ThemeToggle from "@/components/Admin/ThemeToggle";
 import VisitSiteMenu from "@/components/Admin/VisitSiteMenu";
@@ -15,6 +15,7 @@ import { getCspNonce } from "@/lib/csp-nonce";
 import { ADMIN_THEME_STORAGE_KEY, themeInitScript } from "@/lib/theme-init";
 import { isValidImageSrc } from "@/lib/utils";
 import { hasPermission } from "@/lib/permissions";
+import { countNeedsHuman, countOpenAnswerGaps } from "@/app/(admin)/actions/chatbot";
 import "../admin.css";
 
 // Applies to every /admin/* route via metadata inheritance — the whole admin
@@ -67,6 +68,9 @@ export default async function AdminLayout({
   const canTranslate = hasPermission(role, "EDIT");
   const canCreateContent = hasPermission(role, "CREATE");
   const canSeeClients = hasPermission(role, "CLIENT_UPDATES") || hasPermission(role, "CLIENT_MANAGEMENT");
+  // Visitors waiting for a person in the website chat, shown on the nav label.
+  const [chatsWaiting, weakAnswers] = canManageUsers ? await Promise.all([countNeedsHuman(), countOpenAnswerGaps()]) : [0, 0];
+  const chatNotes = [chatsWaiting > 0 ? `${chatsWaiting} waiting` : null, weakAnswers > 0 ? `${weakAnswers} to improve` : null].filter(Boolean).join(", ");
 
   const seoItems: NavEntry[] = [
     { href: "/admin/seo", label: "SEO & Analytics", icon: LineChart },
@@ -131,6 +135,7 @@ export default async function AdminLayout({
         { href: "/admin/clients", label: "Clients", icon: Building2, show: canSeeClients },
         { href: "/admin/booking", label: "Booking", icon: CalendarClock },
         { href: "/admin/leads", label: "Leads", icon: Inbox, show: canManageUsers },
+        { href: "/admin/chatbot", label: chatNotes ? `AI Chatbot (${chatNotes})` : "AI Chatbot", icon: MessagesSquare, show: canManageUsers },
         { href: "/admin/subscribers", label: "Newsletter Subscribers", icon: MailPlus, show: canManageUsers },
       ],
     },
