@@ -13,6 +13,19 @@ on:
     - cron: "0 2 * * *" # 02:00 UTC daily
   workflow_dispatch: {}
 
+env:
+  # R2 accepts only its own region names (auto, wnam, enam, …). Without this
+  # the AWS CLI falls back to the runner's default (us-west-2) and every R2
+  # call fails with InvalidRegionName.
+  AWS_DEFAULT_REGION: auto
+
+defaults:
+  run:
+    # Explicit "bash" runs with -eo pipefail. The default ("bash -e") has no
+    # pipefail, so `script | tee` reported success even when the script
+    # failed, and the app was told the backup succeeded when it hadn't.
+    shell: bash
+
 jobs:
   backup:
     runs-on: ubuntu-latest
